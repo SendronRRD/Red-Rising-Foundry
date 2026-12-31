@@ -3,6 +3,7 @@ import { MOD, ACT } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
 import { playHit } from "./fx.mjs";
+import * as K from "./classes.mjs";
 
 const HEALING = () => CONFIG.DND5E.healingTypes;
 
@@ -17,6 +18,7 @@ function hitFrom(activity, ammunition, critical) {
       razorsCrackShells: S.setting("razorsCrackShells")
     }),
     attack: activity.type === "attack",
+    kind: activity.type === "attack" ? K.kindOf(activity) : null,
     source: item.uuid
   };
 }
@@ -32,6 +34,7 @@ function onPreUse(activity, usage, dialog, message) {
   const actor = activity.actor;
   const item = actor?.items.get(activity.item.id);
   if ( !item || !S.usable(actor) ) return;
+  if ( K.onPreUse(activity) === false ) return false;
   if ( S.isDown(actor, item) ) {
     ui.notifications.warn(`${item.name} has no power.`);
     return false;
@@ -50,13 +53,16 @@ function onPostUse(activity) {
   const form = { [ACT.blade]: "blade", [ACT.whip]: "whip" }[activity.id];
   const item = activity.actor?.items.get(activity.item.id);
   if ( form && item ) setForm(item, form, { attack: true });
+  if ( item ) K.onPostUse(activity).catch(err => console.error(`${MOD} | ${activity.name} failed`, err));
 }
 
 export async function setForm(item, form, { attack = false } = {}) {
   if ( S.formOf(item) === form ) return;
   const combat = S.combatOf(item.actor);
   const now = combat ? `${combat.id}:${R.tick(combat.round, combat.turn)}` : null;
-  const spent = now && (S.itemFlags(item).toggled === now);
+  // Loose Grip lets a Zephyr switch as often as they like
+  const loose = K.has(item.actor, "zephyr/loose-grip") && !S.shieldItemOf(item.actor);
+  const spent = now && !loose && (S.itemFlags(item).toggled === now);
   if ( attack && spent ) {
     ui.notifications.info(`${item.name} already switched form with an attack this turn. This switch costs your bonus action.`);
   }
@@ -65,10 +71,17 @@ export async function setForm(item, form, { attack = false } = {}) {
   await item.update(update);
 }
 
-/** DuroArmor doesn't help against razors, ion weapons or pulse weapons. */
 function onPreAttack(config, dialog, message) {
-  const item = config.subject?.item;
   const targets = message.data?.system?.targets;
+  ignoreDuro(config, targets);
+  const facts = K.onPreAttack(config, targets);
+  if ( targets?.length === 1 ) config.target = targets[0].ac ?? undefined;
+  if ( facts ) foundry.utils.setProperty(message, `data.flags.${MOD}.facts`, facts);
+}
+
+/** DuroArmor doesn't help against razors, ion weapons or pulse weapons. */
+function ignoreDuro(config, targets) {
+  const item = config.subject?.item;
   if ( !item || !targets?.length || !["rrRazor", "rrIon", "rrPulse"].some(p => S.hasProp(item, p)) ) return;
   for ( const target of targets ) {
     const actor = fromUuidSync(target.token ?? "", { strict: false })?.actor ?? fromUuidSync(target.actor ?? "", { strict: false });
@@ -78,7 +91,6 @@ function onPreAttack(config, dialog, message) {
     const bare = 10 + (actor.system.abilities.dex?.mod ?? 0);
     target.ac = Math.min(target.ac, target.ac - ac.base + bare);
   }
-  if ( targets.length === 1 ) config.target = targets[0].ac ?? undefined;
 }
 
 /* ---------------------------------------------- */
@@ -99,10 +111,37 @@ function isOverkill(activity, actors) {
   return (has("rrRail") || has("rrPulse") || has("rrMelt")) && !!actors.length && actors.every(isBarePerson);
 }
 
+const waiting = new Map();
+const counted = new Set();
+
+/** The damage is rolled, so the hit counts: save what it did for the attacker. */
+function onRolledDamage(rolls, { subject } = {}) {
+  const key = subject?.uuid ?? subject?.id;
+  const p = waiting.get(key);
+  waiting.delete(key);
+  if ( p && subject.actor?.isOwner ) K.commit(subject.actor, p).catch(err => console.error(`${MOD} | Could not save class points`, err));
+}
+
 function onPreDamage(config, dialog, message) {
   const activity = config.subject;
   if ( !activity?.item || !activity.damage ) return;
+  const attack = game.messages.get(message.data?.flags?.[MOD]?.attackId);
+  if ( isWeaponAttack(activity) && activity.actor ) {
+    const p = K.plan(activity, {
+      target: config.rrTarget ? fromUuidSync(config.rrTarget, { strict: false }) : K.targetActor(), critical: !!config.isCritical,
+      facts: attack?.flags?.[MOD]?.facts, mode: config.attackMode, ability: config.ability, picks: config.rrPicks ?? {}
+    });
+    if ( p.crit ) config.isCritical = true;
+    K.addToRoll(config, p, config.rolls?.[0]?.data);
+    // Rolling the same attack's damage twice doesn't count as two hits
+    waiting.set(activity.uuid ?? activity.id, attack && counted.has(attack.id) ? null : p);
+    if ( attack ) counted.add(attack.id);
+    message.data ??= {};
+    foundry.utils.setProperty(message, `data.flags.${MOD}.extra`, p.hit);
+  }
   const hit = hitFrom(activity, config.ammunition, !!config.isCritical);
+  hit.kind = hit.attack ? K.kindOf(activity, config.attackMode) : null;
+  Object.assign(hit, message.data?.flags?.[MOD]?.extra ?? {});
   const linked = !!message.data?.flags?.[MOD]?.attackId;
   if ( hit.attack && !linked && !config.isCritical && isOverkill(activity, Array.from(game.user.targets, t => t.actor)) ) {
     config.isCritical = hit.critical = hit.overkilled = true;
@@ -136,7 +175,7 @@ function hitOf(options) {
     props: new Set(source.system.properties), flags: S.itemFlags(source), critical,
     whip: saved.form === "whip", razorsCrackShells: S.setting("razorsCrackShells")
   });
-  return { ...saved, ...again };
+  return { ...saved, ...again, ...(message.flags[MOD].extra ?? {}) };
 }
 
 const skip = (actor, options) => !S.usable(actor) || (options.ignore === true) || (options.only === "healing");
@@ -148,14 +187,14 @@ function onPreCalculate(actor, damages, options) {
 
 function onCalculate(actor, damages, options) {
   if ( skip(actor, options) ) return;
-  const parts = damages.filter(d => (d.value > 0) && !(d.type in HEALING()));
+  const parts = damages.filter(d => (d.value > 0) && !(d.type in HEALING())).map(d => ({ value: d.value, type: d.type, bypass: !!d.properties?.has?.("rrBypass") }));
   if ( !parts.length ) return;
   const hit = hitOf(options);
   const before = Math.trunc(parts.reduce((t, d) => t + d.value, 0));
   const target = S.defenses(actor);
-  const result = R.soak({ parts, hit, target, parry: options.rrParry === true });
+  const result = R.soak({ parts, hit, target, parry: options.rrParry === true, guard: { ...K.guard(actor), halve: ["take", "clear"].includes(options.rrAnswer) } });
   damages.amount += result.hp - before;
-  options.rr = { result, hit, target, parts: parts.map(({ value, type }) => ({ value, type })) };
+  options.rr = { result, hit, target, parts };
 }
 
 /* ---------------------------------------------- */
@@ -168,17 +207,25 @@ function onPreApply(actor, amount, updates, options) {
   const { hit, result, target } = rr;
 
   // Parry comes first. Stop here, ask, then apply the same damage again with the answer.
-  if ( hit.razor && (options.rrParry === undefined) && !S.parryBlock(actor) ) {
-    askParry(actor, rr).then(yes => actor.applyDamage(options.rrDamages, {
-      ...options, rrParry: yes, rr: undefined, rrDamages: undefined, rrHit: hit
+  const canParry = hit.razor && !hit.noParry && !S.parryBlock(actor);
+  const reactions = options.rrAnswer === undefined ? K.defenses(actor, hit) : [];
+  if ( (options.rrParry === undefined) && (canParry || reactions.length) ) {
+    askDefense(actor, rr, canParry, reactions).then(({ parry, use }) => (use === "after") ? K.afterimage(actor) : actor.applyDamage(options.rrDamages, {
+      ...options, rrParry: parry, rrAnswer: use ?? null, rr: undefined, rrDamages: undefined, rrHit: hit
     })).catch(err => console.error(`${MOD} | Parry failed`, err));
     return false;
   }
 
   rr.before = S.snapshot(actor);
+  Object.assign(updates, K.hitUpdates(actor, hit, options.rrAnswer));
+  rr.answer = options.rrAnswer;
   const gear = {};
   const id = target.armor?.id;
   const notes = [];
+  const fight = S.combatOf(actor);
+  const by = hit.attack && fight ? fromUuidSync(hit.source ?? "", { strict: false })?.actor : null;
+  if ( by ) Object.assign(updates, Object.fromEntries(Object.entries({ combat: fight.id, round: fight.round, turn: fight.turn ?? 0 })
+    .map(([k, v]) => [`flags.${MOD}.struck.${by.id}.${k}`, v])));
 
   if ( id && target.shieldUp ) {
     let left = result.shieldLeft;
@@ -236,6 +283,7 @@ async function onApplied(actor, amount, options) {
     bleeds: (rr.result.hp > 0) && (actor.type !== "vehicle") && (actor.system.details?.type?.value !== "construct"),
     shieldHit: rr.result.shield > 0, shieldBroke: rr.target.shieldUp && (rr.shieldNow === 0)
   });
+  await K.afterHit(actor, rr);
   await woundSeal(actor, rr);
   if ( S.setting("damageCards") ) await damageCard(actor, rr);
 }
@@ -276,11 +324,15 @@ async function damageCard(actor, rr) {
   if ( r.dr ) row("Armor", `&minus;${r.dr}`);
   else if ( target.dr && (hit.skipDR || hit.shellKiller) ) row("Armor", "cut through");
   if ( r.hull ) row("Hull", `&minus;${r.hull} <em>(${r.hullLeft}/${target.hullMax} left)</em>`);
+  if ( r.tough ) row("Toughness", `&minus;${r.tough}`);
+  if ( r.halved ) row(rr.answer === "clear" ? "Roll Clear" : "Take the Hit", `&minus;${r.halved}`);
+  const holders = r.hp > 0 ? K.holders(actor) : [];
   const html = `<h4>${S.esc(actor.name)} loses ${r.hp} hit points</h4>
     <ul class="rr-math">${rows.join("")}</ul>
     ${rr.notes.map(n => `<p>${n}.</p>`).join("")}
+    ${holders.map(h => `<button type="button" data-rr-hold="${h.uuid}" hidden>${S.esc(h.name)}: Hold the Line (&minus;${Math.min(r.hp, h.amount)})</button>`).join("")}
     <button type="button" data-rr-undo hidden><i class="fa-solid fa-rotate-left" inert></i> Undo</button>`;
-  return S.say(actor, html, { undo: { uuid: actor.uuid, before: rr.before } });
+  return S.say(actor, html, { undo: { uuid: actor.uuid, before: rr.before }, lost: r.hp });
 }
 
 /* ---------------------------------------------- */
@@ -292,18 +344,49 @@ async function askParry(actor, { hit, result, target, parts }) {
   if ( mode !== "ask" ) return mode === "always";
   const parried = R.soak({ parts, hit, target, parry: true });
   const data = { uuid: actor.uuid, name: actor.name, now: result.hp, then: parried.hp };
+  return askOwner(actor, data, false);
+}
+
+/** Put the question to whoever plays this character. */
+async function askOwner(actor, data, none) {
   const owner = game.users.find(u => u.active && !u.isGM && (u.character?.uuid === actor.uuid))
     ?? game.users.find(u => u.active && !u.isGM && actor.testUserPermission(u, "OWNER"));
   if ( !owner || owner.isSelf ) return parryDialog(data);
   try {
-    return (await owner.query(`${MOD}.parry`, data, { timeout: S.setting("parryTimeout") * 1000 })) === true;
+    return (await owner.query(`${MOD}.parry`, data, { timeout: S.setting("parryTimeout") * 1000 })) ?? none;
   } catch {
-    ui.notifications.warn(`${owner.name} didn't answer in time, so ${actor.name} doesn't Parry.`);
-    return false;
+    ui.notifications.warn(`${owner.name} didn't answer in time, so ${actor.name} takes the hit.`);
+    return none;
   }
 }
 
-export function parryDialog({ name, now, then }) {
+/** Parry, and any class reaction that could help. */
+async function askDefense(actor, rr, canParry, reactions) {
+  if ( !reactions.length ) return { parry: await askParry(actor, rr), use: null };
+  const { hit, result, target, parts } = rr;
+  const mode = S.actorFlags(actor).parryMode ?? "ask";
+  const worth = (parry, r) => r?.dodge ? 0 : R.soak({ parts, hit, target, parry, guard: { ...K.guard(actor), halve: !!r?.halve } }).hp;
+  const always = canParry && (mode === "always");
+  const options = [];
+  if ( canParry && (mode === "ask") ) options.push({ parry: true, use: null, label: "Parry", hp: worth(true) });
+  for ( const r of reactions ) {
+    options.push({ parry: always, use: r.id, label: r.label, hp: worth(always, r) });
+    if ( canParry && (mode === "ask") && r.halve ) options.push({ parry: true, use: r.id, label: `Parry + ${r.label}`, hp: worth(true, r) });
+  }
+  const answer = await askOwner(actor, { uuid: actor.uuid, name: actor.name, now: always ? worth(true) : result.hp, options }, null);
+  return (answer && (typeof answer === "object")) ? { parry: !!answer.parry, use: answer.use ?? null } : { parry: always || (answer === true), use: null };
+}
+
+export function parryDialog({ name, now, then, options }) {
+  if ( options ) return foundry.applications.api.DialogV2.wait({
+    window: { title: `${name} is hit`, icon: "fa-solid fa-shield-halved" }, classes: ["rr-popup"], position: { width: 380 },
+    content: `<p><strong>${S.esc(name)}</strong> is about to lose <strong>${now}</strong> hit points.</p>`,
+    buttons: [
+      ...options.map((o, i) => ({ action: `o${i}`, class: "rr-wide", label: `${o.label}: lose ${o.hp}`, callback: () => ({ parry: o.parry, use: o.use }) })),
+      { action: "no", class: "rr-wide", label: `Take ${now}`, default: true, callback: () => null }
+    ],
+    rejectClose: false
+  }).then(answer => (answer && (typeof answer === "object")) ? answer : null);
   return foundry.applications.api.DialogV2.wait({
     window: { title: `Parry: ${name}`, icon: "fa-solid fa-swords" },
     content: `<p>A razor hits <strong>${S.esc(name)}</strong> for <strong>${now}</strong>.</p>
@@ -331,15 +414,18 @@ function damageFor(message) {
     ?? fromUuidSync(t.actor ?? "", { strict: false })).filter(Boolean);
   const natural = !!message.rolls[0]?.isCritical;
   const overkill = !natural && isOverkill(activity, actors);
-  return { activity, all, hits, natural, overkill, config: {
+  return { activity, all, hits, actors, natural, overkill, facts: message.flags?.[MOD]?.facts, config: {
     ability: ability ?? undefined, ammunition, attackMode: attackMode ?? undefined, isCritical: natural || overkill
   } };
 }
 
 /** The dice this will roll, with a critical already doubled. */
-function formulaFor({ activity, config }) {
+function formulaFor({ activity, config, actors, facts }, picks = {}) {
   try {
     const process = activity.getDamageConfig({ ...config });
+    const p = K.plan(activity, { target: actors[0], critical: config.isCritical, facts, mode: config.attackMode, ability: config.ability, picks });
+    config = { ...config, isCritical: config.isCritical || p.crit };
+    K.addToRoll(process, p, process.rolls?.[0]?.data);
     process.critical ??= {};
     process.critical.multiplyNumeric ??= game.settings.get("dnd5e", "criticalDamageModifiers");
     process.critical.powerfulCritical ??= game.settings.get("dnd5e", "criticalDamageMaxDice");
@@ -353,10 +439,11 @@ function formulaFor({ activity, config }) {
   }
 }
 
-export async function rollDamageFor(message, extra = "") {
+export async function rollDamageFor(message, extra = "", picks = {}) {
   const found = damageFor(message);
   if ( !found ) return;
   const { activity, config } = found;
+  Object.assign(config, { rrPicks: picks, rrTarget: found.actors[0]?.uuid });
   if ( extra ) {
     if ( !Roll.validate(extra) ) return ui.notifications.warn(`"${extra}" isn't something Foundry can roll.`);
     const type = activity.damage.parts[0]?.types?.first?.() ?? activity.item.system.damage.base.types.first();
@@ -367,10 +454,24 @@ export async function rollDamageFor(message, extra = "") {
   } });
 }
 
+/** The class bonuses on a hit, each with a box to turn it off. */
+function linesFor({ activity, actors, config, facts }, picks = {}) {
+  const p = K.plan(activity, { target: actors[0], critical: config.isCritical, facts, mode: config.attackMode, ability: config.ability, picks });
+  return p.lines.map(l => `<label class="rr-line-pick"><input type="checkbox" name="rr-${l.id}" ${l.on ? "checked" : ""}>
+    <span>${S.esc(l.label)}</span><em>${S.esc(l.detail)}</em></label>`).join("");
+}
+const picksIn = root => Object.fromEntries(Array.from(root.querySelectorAll?.(".rr-line-pick input") ?? [], b => [b.name.slice(3), b.checked]));
+
 /** After a hit, put the damage roll right in front of whoever attacked. */
 async function onPostAttack(rolls, { subject }) {
-  if ( !isWeaponAttack(subject) || !S.setting("damagePopup") ) return;
+  if ( !isWeaponAttack(subject) ) return;
   const message = rolls[0]?.parent;
+  const facts = message?.flags?.[MOD]?.facts;
+  if ( facts && subject.actor ) {
+    const first = message.system?.evaluatedTargets?.[0];
+    await K.afterAttack(subject, facts, first ? K.resolve(first) : K.targetActor());
+  }
+  if ( !S.setting("damagePopup") ) return;
   if ( message?.type !== "attack" ) return;
   const found = damageFor(message);
   if ( !found || (found.all.length && !found.hits.length) ) return;
@@ -385,19 +486,33 @@ async function onPostAttack(rolls, { subject }) {
     content: `<div class="rr-hit"><h3>${head}</h3>
       <p>${who ? `You hit <strong>${who}</strong>.` : "No target was picked. If it hits, roll damage."}</p>${why}
       <p class="rr-dice">${S.esc(formulaFor(found))}</p>
+      <div class="rr-lines">${linesFor(found)}</div>
       <label>Extra damage <input type="text" name="extra" placeholder="none, or something like 1d4"></label></div>`,
     buttons: [
       { action: "roll", label: "Roll Damage", icon: "fa-solid fa-burst", default: true, class: "rr-big",
-        callback: (event, button) => ({ roll: true, extra: button.form.elements.extra.value.trim() }) },
+        callback: (event, button) => ({ roll: true, extra: button.form.elements.extra.value.trim(), picks: picksIn(button.form) }) },
       ...(whip && S.hasProp(subject.item, "rrRazor") ? [{
-        action: "grapple", label: "Grapple Instead", icon: "fa-solid fa-link", callback: () => ({ grapple: true })
+        action: "grapple", label: "Grapple Instead", icon: "fa-solid fa-link", callback: (event, button) => ({ grapple: true, picks: picksIn(button.form) })
       }] : []),
       { action: "no", label: hits.length ? "Not Now" : "It Missed", icon: "fa-solid fa-xmark", callback: () => null }
     ],
+    render: (event, dialog) => {
+      const root = dialog?.element ?? event?.target?.element;
+      const box = root?.querySelector(".rr-lines");
+      box?.addEventListener("change", () => {
+        const picks = picksIn(box);
+        box.innerHTML = linesFor(found, picks);
+        root.querySelector(".rr-dice").textContent = formulaFor(found, picks);
+      });
+    },
     rejectClose: false
   });
-  if ( answer?.roll ) return rollDamageFor(message, answer.extra);
+  if ( answer?.roll ) return rollDamageFor(message, answer.extra, answer.picks);
   if ( answer?.grapple ) {
+    // A grapple is still a hit, so it still builds Cadence
+    const p = K.plan(subject, { target: found.actors[0], facts: found.facts, picks: answer.picks });
+    if ( !counted.has(message.id) ) await K.commit(subject.actor, p);
+    counted.add(message.id);
     const a = subject.actor.system;
     const dc = 8 + a.attributes.prof + Math.max(a.abilities.str.mod, a.abilities.dex.mod);
     return S.say(subject.actor, `<strong>${S.esc(subject.actor.name)}</strong> wraps the whip around ${who || "the target"} instead of dealing damage. Large or smaller creatures are grappled, escape DC ${dc}.`);
@@ -457,6 +572,29 @@ function onRenderMessage(message, html) {
     note.textContent = `Already applied to ${f.applied.join(", ")}`;
     (html.querySelector(".message-content") ?? html).append(note);
   }
+  for ( const button of html.querySelectorAll("[data-rr-hold]") ) {
+    const archon = fromUuidSync(button.dataset.rrHold, { strict: false });
+    if ( !archon?.isOwner || f.held || f.undone ) continue;
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      button.disabled = true;
+      K.askGM("holdLine", { archon: archon.uuid, target: f.undo.uuid, lost: f.lost, message: message.id });
+    });
+  }
+  const snap = html.querySelector("[data-rr-snap]");
+  if ( snap && f.snap ) {
+    const actor = fromUuidSync(f.snap.uuid, { strict: false });
+    if ( !actor?.isOwner ) snap.remove();
+    else snap.addEventListener("click", async () => {
+      const razor = S.razorsOf(actor)[0];
+      if ( !razor || !K.canReact(actor, true) ) return ui.notifications.warn(`${actor.name} has no reaction left.`);
+      snap.disabled = true;
+      fromUuidSync(f.snap.at ?? "", { strict: false })?.object?.setTarget(true, { releaseOthers: true });
+      const c = K.get(actor);
+      await K.set(actor, { react: c.react + 1, snaps: c.snaps + 1, "armed.snap": true });
+      razor.system.activities.get(ACT.whip)?.use();
+    });
+  }
   const undo = html.querySelector("[data-rr-undo]");
   if ( undo && f.undo && game.user.isGM ) {
     undo.hidden = false;
@@ -474,8 +612,24 @@ function onRenderMessage(message, html) {
   }
 }
 
+/** An enemy misses a Zephyr: offer the Snap Back. */
+async function offerSnapBack(message) {
+  if ( (message.type !== "attack") || !S.isActive() ) return;
+  const attacker = message.getAssociatedActivity?.()?.actor;
+  for ( const t of (message.system.evaluatedTargets ?? []).filter(t => t.isMiss) ) {
+    const actor = K.resolve(t);
+    if ( !attacker || !actor || !K.has(actor, "zephyr/snap-back") || !K.canReact(actor, true) || !S.razorsOf(actor).length ) continue;
+    const feet = K.distance(actor, attacker);
+    if ( (feet !== null) && (feet > (K.has(actor, "lashmaster/long-lash") ? 20 : 15)) ) continue;
+    const at = S.combatOf(attacker)?.combatants.find(c => c.actor?.uuid === attacker.uuid)?.token?.uuid ?? null;
+    await S.say(actor, `<p><strong>${S.esc(attacker.name)}</strong> misses ${S.esc(actor.name)}.</p>
+      <button type="button" data-rr-snap><i class="fa-solid fa-bolt" inert></i> Snap Back (reaction)</button>`, { snap: { uuid: actor.uuid, at } });
+  }
+}
+
 /** Resting refills shields, resets Wound Seal and clears anything but fried gear. */
 async function onRest(actor) {
+  await K.onRest(actor);
   const gear = S.actorFlags(actor).gear;
   if ( !gear ) return;
   const updates = {};
@@ -493,6 +647,8 @@ export function registerCombat() {
   Hooks.on("dnd5e.preRollAttack", onPreAttack);
   Hooks.on("dnd5e.postRollAttack", onPostAttack);
   Hooks.on("dnd5e.preRollDamage", onPreDamage);
+  Hooks.on("dnd5e.rollDamage", onRolledDamage);
+  Hooks.on("createChatMessage", offerSnapBack);
   Hooks.on("dnd5e.preCalculateDamage", onPreCalculate);
   Hooks.on("dnd5e.calculateDamage", onCalculate);
   Hooks.on("dnd5e.preApplyDamage", onPreApply);

@@ -1,11 +1,12 @@
 // Reads the current Player's Handbook text and writes the module's compendium packs.
 import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto";
 import { compilePack } from "@foundryvtt/foundryvtt-cli";
+import { buildClasses } from "./classes.mjs";
 const OUT = path.resolve("red-rising-5e"), TMP = path.resolve("tmp-packs");
 const text = fs.readFileSync("/home/claude/work/phb.txt", "utf8").replaceAll("&nbsp;", " ").replaceAll("\r", "");
 const MOD = "red-rising-5e";
 // Raise this for every release. Foundry offers an update when the number on GitHub is higher.
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const REPO = "https://github.com/SendronRRD/Red-Rising-Foundry";
 const RAW = "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main";
 const ACT = { blade: "rrBlade000000000", whip: "rrWhip0000000000", fire: "rrFire0000000000", extra: "rrExtraShot00000", spray: "rrSpray000000000" };
@@ -225,6 +226,8 @@ const actors = [
   npc("Test StarShell Pilot", [20, 18, 18, 14, 14, 14], 95, [["StarShell", true], ["PulseCannon", true]], 12, "For testing the hull, and what an EMP does to a starShell.", -1, { size: "lg", max: 25 })
 ];
 
+const { classes, paths, features } = buildClasses({ text, id, slug, stats, MOD, activity, save, part });
+
 /* ---- write ---- */
 fs.rmSync(TMP, { recursive: true, force: true });
 const folders = {};
@@ -239,18 +242,21 @@ const folder = (name, docs, color, sort) => { const _id = id(`folder:${name}`); 
 const fl = [folder("Razors", razors, "#a3202c", 1), folder("Melee Weapons", melee, "#7a5c2e", 2), folder("Firearms", guns, "#2f5f8f", 3), folder("Armor, Shields and Boots", armor, "#5f6b76", 4), folder("EMP Grenades", emps, "#5a3f8f", 5)];
 await pack("gear", [...all, ...fl]);
 await pack("test-actors", actors);
+[classes, paths, features].forEach(l => l.forEach((d, i) => d.sort = i * 100));
+await pack("classes", [...classes, ...paths, ...features, folder("Classes", classes, "#a3202c", 1), folder("Paths", paths, "#7a5c2e", 2), folder("Features", features, "#5f6b76", 3)]);
 fs.writeFileSync(path.join(OUT, "module.json"), JSON.stringify({
   id: MOD, title: "Red Rising 5e", version: VERSION,
   url: REPO, manifest: `${RAW}/module.json`, download: `${RAW}/releases/red-rising-5e-${VERSION}.zip`,
-  description: "Red Rising combat for D&D 5e: razors, pulseShields, damage reduction, Parry and EMPs. Stage 1 of 6.",
+  description: "Red Rising combat for D&D 5e: razors, pulseShields, damage reduction, Parry and EMPs. Five classes with their paths, animations and sounds.",
   authors: [{ name: "Joshua" }], compatibility: { minimum: "14.367", verified: "14" },
   relationships: { systems: [{ id: "dnd5e", type: "system", compatibility: { minimum: "6.1.0", verified: "6.1.2" } }] },
   socket: true, esmodules: ["scripts/main.mjs"], styles: ["styles/red-rising.css"],
   packs: [
+    { name: "classes", label: "Red Rising: Classes", path: "packs/classes", type: "Item", system: "dnd5e", ownership: { PLAYER: "OBSERVER", ASSISTANT: "OWNER" }, flags: { dnd5e: { types: ["class", "subclass", "feat"] } } },
     { name: "gear", label: "Red Rising: Weapons and Armor", path: "packs/gear", type: "Item", system: "dnd5e", ownership: { PLAYER: "OBSERVER", ASSISTANT: "OWNER" } },
     { name: "test-actors", label: "Red Rising: Test Characters", path: "packs/test-actors", type: "Actor", system: "dnd5e", ownership: { PLAYER: "NONE", ASSISTANT: "OWNER" } }
   ],
-  packFolders: [{ name: "Red Rising", sorting: "m", color: "#7a1620", packs: ["gear", "test-actors"] }]
+  packFolders: [{ name: "Red Rising", sorting: "m", color: "#7a1620", packs: ["classes", "gear", "test-actors"] }]
 }, null, 2));
-fs.writeFileSync("tmp-packs/all.json", JSON.stringify({ razors, melee, guns, armor, emps, actors }, null, 1));
-console.log(Object.entries({ razors, melee, guns, armor, emps, actors }).map(([k, v]) => `${k}: ${v.length}`).join(", "));
+fs.writeFileSync("tmp-packs/all.json", JSON.stringify({ razors, melee, guns, armor, emps, actors, classes, paths, features }, null, 1));
+console.log(Object.entries({ razors, melee, guns, armor, emps, actors, classes, paths, features }).map(([k, v]) => `${k}: ${v.length}`).join(", "));

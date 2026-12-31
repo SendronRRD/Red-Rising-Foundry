@@ -4,6 +4,7 @@ import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
 import { setForm } from "./combat.mjs";
 import { playEmp, playHit } from "./fx.mjs";
+import * as K from "./classes.mjs";
 import { empActor, reboot, TIERS } from "./emp.mjs";
 
 const PART = "rrCombat";
@@ -43,7 +44,7 @@ function prepare(actor, editable) {
   const left = t => R.timerText(t, now);
   const d = S.defenses(actor);
   const pct = (a, b) => b ? Math.round(Math.clamp(a / b, 0, 1) * 100) : 0;
-  const rr = { editable, isGM: game.user.isGM };
+  const rr = { editable, isGM: game.user.isGM, classes: K.prepare(actor) };
 
   if ( d.armor ) {
     const g = S.gearState(actor, d.armor.id);
@@ -131,6 +132,8 @@ function activate(sheet, element) {
 async function onClick(actor, button, event) {
   const { rr: action, item: id, act } = button.dataset;
   const item = id ? actor.items.get(id) : null;
+  if ( ["pool", "use", "react", "ask"].includes(action) ) return K.click(actor, button.dataset);
+  if ( (action === "move") ) return item?.system.activities.get(act)?.use({ event });
   switch ( action ) {
     case "attack": return item.system.activities.get(act)?.use({ event });
     case "form": return setForm(item, S.formOf(item) === "whip" ? "blade" : "whip");
@@ -220,7 +223,10 @@ export function patchWhip() {
   Object.defineProperty(proto, "availableAbilities", {
     configurable: true,
     get() {
-      return this._id === ACT.whip ? new Set(["str", "dex"]) : original.get.call(this);
+      const set = this._id === ACT.whip ? new Set(["str", "dex"]) : new Set(original.get.call(this));
+      // Commanding Blade
+      if ( S.hasProp(this.item, "rrRazor") && K.has(this.actor, "archon/commanding-blade") ) set.add("cha");
+      return set;
     }
   });
 }

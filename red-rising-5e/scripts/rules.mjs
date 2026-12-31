@@ -11,17 +11,22 @@ import { DR_TYPES } from "./const.mjs";
  * @param {object} [o.hit]     What the weapon does (see describeHit).
  * @param {object} [o.target]  { shield, dr, hull, vehicle, starShell }. Pools are 0 when absent or off.
  * @param {boolean} [o.parry]  Did the target Parry?
+ * @param {object} [o.guard]   { flat, phys, halve } taken off at the end by class features.
  */
-export function soak({ parts, hit = {}, target = {}, parry = false }) {
+export function soak({ parts, hit = {}, target = {}, parry = false, guard = {} }) {
   let phys = 0;
   let other = 0;
-  for ( const { value, type } of parts ) {
-    if ( DR_TYPES.has(type) ) phys += value;
+  let free = 0; // Crossfire goes around shields and armor
+  for ( const { value, type, bypass } of parts ) {
+    if ( bypass ) free += value;
+    else if ( DR_TYPES.has(type) ) phys += value;
     else other += value;
   }
-  const incoming = Math.floor(phys + other);
-  phys = Math.min(incoming, Math.floor(phys));
-  other = incoming - phys;
+  free = Math.floor(free);
+  const rest = Math.floor(phys + other);
+  const incoming = rest + free;
+  phys = Math.min(rest, Math.floor(phys));
+  other = rest - phys;
 
   const r = { incoming, doubled: false, parried: 0, shield: 0, dr: 0, hull: 0 };
 
@@ -29,15 +34,17 @@ export function soak({ parts, hit = {}, target = {}, parry = false }) {
   if ( (hit.doubleVehicle && target.vehicle) || (hit.doubleStarShell && target.starShell) ) {
     phys *= 2;
     other *= 2;
+    free *= 2;
     r.doubled = true;
   }
 
   // Parry halves the hit, rounding down
   if ( parry ) {
-    const total = phys + other;
+    const total = phys + other + free;
     const half = Math.floor(total / 2);
-    phys = Math.min(half, Math.floor(phys / 2));
-    other = half - phys;
+    free = Math.min(half, Math.floor(free / 2));
+    phys = Math.min(half - free, Math.floor(phys / 2));
+    other = half - free - phys;
     r.parried = total - half;
   }
 
@@ -60,12 +67,12 @@ export function soak({ parts, hit = {}, target = {}, parry = false }) {
 
   // Armor DR
   if ( target.dr && !hit.skipDR && !(hit.shellKiller && target.starShell) ) {
-    r.dr = Math.min(phys, target.dr);
+    r.dr = Math.min(phys, Math.floor(target.dr * (hit.drFactor ?? 1)));
     phys -= r.dr;
   }
 
   // StarShell hull
-  let through = phys + other;
+  let through = phys + other + free;
   let hullLeft = Math.max(0, target.hull ?? 0);
   if ( hullLeft > 0 ) {
     r.hull = Math.min(hullLeft, through);
@@ -74,6 +81,15 @@ export function soak({ parts, hit = {}, target = {}, parry = false }) {
   }
   r.hullLeft = hullLeft;
   r.hullBroken = ((target.hull ?? 0) > 0) && (hullLeft === 0);
+
+  // Class features come last, and razors don't get around them
+  const tough = Math.min(through, (guard.flat ?? 0) + Math.min(guard.phys ?? 0, phys + free));
+  through -= tough;
+  if ( tough ) r.tough = tough;
+  if ( guard.halve ) {
+    r.halved = Math.ceil(through / 2);
+    through -= r.halved;
+  }
   r.hp = through;
   return r;
 }

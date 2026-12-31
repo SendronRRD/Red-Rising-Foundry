@@ -1,4 +1,6 @@
-# Red Rising 5e (stage 1 of 6)
+# Red Rising 5e
+
+Version 0.3.0 adds the five classes and their fifteen paths, with Momentum, Cadence, Crossfire, Bead and Orders tracked on the Combat tab.
 
 Version 0.2.0 adds animations and sounds for razor hits, pulseShields and EMPs. Volume, blood, flashes and the razor sound are under Configure Settings, and each player has their own.
 
@@ -25,5 +27,13 @@ Import Test Gold A and Test Gold B from the "Red Rising: Test Characters" compen
 6. Target B and throw an EMP Grenade. B's armor, Aegis and PulseFist should die, B's speed should drop to 5, and it should all come back.
 7. Press Undo on a damage card.
 8. Shoot "Test Red, No Armor" with a PulseFist. It should be an Overkill critical.
+
+## Try a class
+1. Make a new character and set the ability scores.
+2. Open the "Red Rising: Classes" compendium and drag a class onto the sheet. Foundry asks for skills and level choices, then adds the features. At 3rd level it asks for a path, which you drag in from the same compendium.
+3. Open the Combat tab. The class box is at the top, with its points, moves and level table. The + and - buttons change points by hand.
+4. Start a fight and hit something. The damage window lists every class bonus with a box you can untick.
+
+Points build and fade by themselves only while the combat tracker is running, and a GM has to be logged in.
 
 If something breaks, press F12, open the Console tab, and copy the red text.

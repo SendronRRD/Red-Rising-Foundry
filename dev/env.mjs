@@ -19,7 +19,7 @@ globalThis.Hooks = {
   call: (n, ...a) => (hooks[n] ?? []).every(f => f(...a) !== false), callAll: (n, ...a) => { (hooks[n] ?? []).forEach(f => f(...a)); return true; },
   hooks
 };
-globalThis.foundry = { utils: { deepClone: clone, isEmpty: o => !o || !Object.keys(o).length, escapeHTML: s => s, getProperty: (o, k) => k.split(".").reduce((c, p) => c?.[p], o), mergeObject: merge }, applications: { api: { DialogV2: { wait: async () => { log.dialogs++; return dialogAnswer.value; } } } } };
+globalThis.foundry = { utils: { deepClone: clone, isEmpty: o => !o || !Object.keys(o).length, escapeHTML: s => s, setProperty: (o, k, v) => { const p = k.split("."); while ( p.length > 1 ) o = o[p.shift()] ??= {}; o[p[0]] = v; return true; }, getProperty: (o, k) => k.split(".").reduce((c, p) => c?.[p], o), mergeObject: merge }, applications: { api: { DialogV2: { wait: async () => { log.dialogs++; return dialogAnswer.value; } } } } };
 export const dialogAnswer = { value: true }; export const log = { dialogs: 0, chat: [], notes: [] };
 const settings = {};
 class Coll extends Map { find(f) { for ( const v of this.values() ) if ( f(v) ) return v; } filter(f) { return [...this.values()].filter(f); } some(f) { return this.filter(f).length > 0; } map(f) { return [...this.values()].map(f); } forEach(f) { [...this.values()].forEach(f); } [Symbol.iterator]() { return this.values(); } }
@@ -60,16 +60,34 @@ class BaseActor {
     item.system.activities = new Coll(Object.entries(d.system.activities).map(([k, a]) => [k, { ...a, id: k, canUse: true, item, actor, labels: { damages: (a.damage?.parts?.length ? a.damage.parts : [d.system.damage?.base]).filter(p => p?.number).map(p => ({ formula: `${p.number}d${p.denomination}` })) } }]));
     this.items.set(item.id, item); uuids.set(item.uuid, item); return item;
   }
+  /** Give this character a class at a level, with every feature the advancement grants. */
+  level(cls, level, path = null) {
+    const actor = this, C = all.classes.find(c => c.system.identifier === cls), P = path && all.paths.find(p => p.system.identifier === path), scale = this.system.scale ??= {};
+    const make = d => {
+      const item = { id: d._id, uuid: `${this.uuid}.Item.${d._id}`, name: d.name, img: d.img, type: d.type, flags: clone(d.flags), actor: this, parent: this, documentName: "Item", system: { ...clone(d.system), properties: new Set() } };
+      const u = item.system.uses; if ( u ) { const m = { "@prof": 2 + Math.floor((level - 1) / 4), "max(1, @abilities.cha.mod)": Math.max(1, this.system.abilities.cha?.mod ?? 0) }[u.max] ?? (/scale/.test(u.max) ? Number(Object.values(scale[u.max.split(".")[1]]?.[u.max.split(".")[2]] ?? { value: 0 })[0]) : Number(u.max)); u.max = m; Object.defineProperty(u, "value", { get: () => u.max - u.spent, enumerable: true }); }
+      item.update = async c => { const e = expand(c); if ( e.system?.uses ) u.spent = e.system.uses.spent; actor.prep(); };
+      if ( item.system.activities ) item.system.activities = new Coll(Object.entries(item.system.activities).map(([k, a]) => [k, { ...a, id: k, item, actor, type: a.type }]));
+      this.items.set(item.id, item); return item;
+    };
+    for ( const src of [C, P].filter(Boolean) ) { const me = make(src); if ( src === C ) me.system.levels = level;
+      for ( const a of Object.values(src.system.advancement) ) {
+        if ( a.type === "ScaleValue" ) { const l = Math.max(...Object.keys(a.configuration.scale).map(Number).filter(x => x <= level), 0); if ( l ) (scale[src.system.identifier] ??= {})[a.configuration.identifier] = a.configuration.scale[l]; }
+      }
+      for ( const a of Object.values(src.system.advancement) ) if ( (a.type === "ItemGrant") && (a.level <= level) ) for ( const g of a.configuration.items ) make(all.features.find(f => g.uuid.endsWith(f._id)));
+    }
+    this.system.attributes.prof = this.profBonus = 2 + Math.floor((level - 1) / 4); this.prep(); return this;
+  }
   get itemTypes() { const o = { weapon: [], equipment: [], spell: [] }; this.items.forEach(i => (o[i.type] ??= []).push(i)); return o; }
   prep() {
     const eq = this.itemTypes.equipment.filter(i => i.system.equipped), armor = eq.find(i => ["light", "medium", "heavy"].includes(i.system.type.value)) ?? null, shield = eq.find(i => i.system.type.value === "shield") ?? null;
     const base = armor ? armor.system.armor.value : 14, bonus = this.effects.flatMap(e => e.system.changes).filter(c => c.key.endsWith("ac.bonus")).reduce((t, c) => t + +c.value, 0);
-    const h = this._hp; this.system.attributes = { hp: { ...h, effectiveMax: h.max + h.tempmax, damage: h.max + h.tempmax - h.value }, ac: { equippedArmor: armor, equippedShield: shield, base, value: base + (shield ? 2 : 0) + bonus, calc: armor ? "armored" : "unarmored" } };
+    const h = this._hp; this.system.attributes = { prof: this.profBonus ?? 2, exhaustion: this.exhaustion ?? 0, hp: { ...h, effectiveMax: h.max + h.tempmax, damage: h.max + h.tempmax - h.value }, ac: { equippedArmor: armor, equippedShield: shield, base, value: base + (shield ? 2 : 0) + bonus, calc: armor ? "armored" : "unarmored" } };
     this.system._source = { attributes: { hp: { ...h } } };
   }
   getRollData() { return {}; } testUserPermission() { return false; } getActiveTokens() { return this.tokens ?? []; }
-  async update(u) { const e = expand(u); if ( e.system?.attributes?.hp ) merge(this._hp, e.system.attributes.hp); if ( e.flags ) merge(this.flags, e.flags); this.prep(); Hooks.callAll("updateActor", this, e, {}, "gm"); return this; }
-  async toggleStatusEffect(s) { this.statuses.add(s); }
+  async update(u) { const e = expand(u); if ( e.system?.attributes?.hp ) merge(this._hp, e.system.attributes.hp); if ( e.system?.attributes?.exhaustion !== undefined ) this.exhaustion = e.system.attributes.exhaustion; if ( e.flags ) merge(this.flags, e.flags); this.prep(); Hooks.callAll("updateActor", this, e, {}, "gm"); return this; }
+  async toggleStatusEffect(s, { active = true } = {}) { if ( active ) this.statuses.add(s); else this.statuses.delete(s); }
   async rollSavingThrow() { return [{ total: this.dexSave }]; }
   async deleteEmbeddedDocuments(t, ids) { this.effects = this.effects.filter(e => !ids.includes(e.id)); this.prep(); }
   async createEmbeddedDocuments(t, d) { d.forEach(x => this.effects.push({ ...x, id: `e${Math.random()}` })); this.prep(); }

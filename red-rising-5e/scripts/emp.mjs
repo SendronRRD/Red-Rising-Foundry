@@ -11,12 +11,12 @@ export const TIERS = {
 };
 
 /** Shut down everything Powered that this creature carries. GM only. */
-export async function empActor(actor, tier, rounds) {
+export async function empActor(actor, tier, rounds, until = null) {
   const powered = actor.items.filter(S.isPowered);
   if ( !powered.length ) return `<strong>${S.esc(actor.name)}</strong> has nothing Powered.`;
   const now = game.time.worldTime;
-  let timer = S.after(actor, rounds, 60);
-  let text = S.combatOf(actor) ? `for ${rounds} round${rounds === 1 ? "" : "s"}` : "for 1 minute";
+  let timer = until ?? S.after(actor, rounds, 60);
+  let text = until ? "until the end of their next turn" : S.combatOf(actor) ? `for ${rounds} round${rounds === 1 ? "" : "s"}` : "for 1 minute";
   let saved = "";
 
   if ( tier === "burnout" ) {
@@ -82,6 +82,19 @@ function onRenderMessage(message, html) {
   if ( !button || !game.user.isGM ) return;
   button.hidden = false;
   button.addEventListener("click", () => detonate(button.dataset.rrEmp, canvas.tokens.controlled.map(t => t.actor)));
+}
+
+/** A Nemesis gadget: one target, one save, and only until the end of its next turn. GM only. */
+export async function rigEmp({ target, dc }) {
+  const actor = await fromUuid(target);
+  if ( !actor ) return false;
+  const rolls = await actor.rollSavingThrow({ ability: "dex", target: dc }, { configure: false });
+  const total = rolls?.[0]?.total ?? 0;
+  const text = total >= dc ? `<strong>${S.esc(actor.name)}</strong> makes the save (${total} against DC ${dc}).`
+    : await empActor(actor, "rig", 1, S.endOfNextTurn(actor));
+  if ( total < dc ) playEmp([actor], 5);
+  await S.say(actor, `<h4>EMP gadget</h4><p>${text}</p>`);
+  return true;
 }
 
 export function registerEmp() {

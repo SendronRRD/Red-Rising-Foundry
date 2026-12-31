@@ -1,6 +1,7 @@
 /** Reads and writes the state of each actor's gear: shields, hulls, EMPs, razor forms. */
 import { MOD, DAY } from "./const.mjs";
 import * as R from "./rules.mjs";
+import * as K from "./classes.mjs";
 
 export const isActive = () => !!game.users.activeGM?.isSelf;
 export const setting = key => game.settings.get(MOD, key);
@@ -136,14 +137,15 @@ export function snapshot(actor) {
   const f = actorFlags(actor);
   return foundry.utils.deepClone({
     hp: { value: actor.system.attributes.hp.value, temp: hp.temp ?? 0 },
-    gear: f.gear ?? {}, parry: f.parry ?? {}, rail: f.rail ?? {}
+    gear: f.gear ?? {}, parry: f.parry ?? {}, rail: f.rail ?? {}, cls: f.cls ?? {}
   });
 }
 
 export async function restore(actor, snap) {
   const updates = { "system.attributes.hp.value": snap.hp.value, "system.attributes.hp.temp": snap.hp.temp };
   const now = actorFlags(actor);
-  for ( const group of ["parry", "rail"] ) {
+  for ( const group of ["parry", "rail", "cls"] ) {
+    if ( !snap[group] ) continue;
     for ( const k of new Set([...Object.keys(now[group] ?? {}), ...Object.keys(snap[group])]) ) {
       updates[`flags.${MOD}.${group}.${k}`] = snap[group][k] ?? null;
     }
@@ -172,6 +174,7 @@ export function knownActors() {
 
 /** Bring back anything whose time is up. Only the active GM runs this. */
 export async function tickActor(actor, now = clock()) {
+  if ( actorFlags(actor).cls ) await K.tick(actor, now);
   const gear = actorFlags(actor).gear;
   if ( !gear ) return;
   const updates = {};
@@ -232,7 +235,7 @@ const change = (key, value, type = "add") => ({ key, value: String(value), type,
 export function wantedEffects(actor) {
   const wanted = new Map();
   for ( const item of actor.items ) {
-    if ( !item.system.equipped ) continue;
+    if ( (item.type !== "feat") && !item.system.equipped ) continue;
     const f = itemFlags(item);
     if ( f.grants?.length && isWorking(actor, item) ) {
       wanted.set(`on:${item.id}`, {
@@ -256,14 +259,17 @@ export function wantedEffects(actor) {
     if ( shell || heavy ) {
       const changes = ["burrow", "climb", "fly", "swim"].map(m => change(`system.attributes.movement.speeds.${m}`, 0, "override"));
       changes.push(
-        change("system.attributes.movement.speeds.walk", shell ? 0 : 5, "override"),
-        change("system.attributes.movement.bonus", 0, "override"),
+        ...(!shell && K.has(actor, "minotaur/immovable") ? [change("system.attributes.movement.speeds.walk", 0.5, "multiply")] : [
+          change("system.attributes.movement.speeds.walk", shell ? 0 : 5, "override"),
+          change("system.attributes.movement.bonus", 0, "override")
+        ]),
         change("system.rolls.attack.mode", -1),
         change("system.abilities.dex.save.roll.mode", -1)
       );
       wanted.set(`down:${armor.id}`, { name: `${armor.name} (no power)`, img: armor.img, changes });
     }
   }
+  K.wanted(actor, wanted);
   return wanted;
 }
 

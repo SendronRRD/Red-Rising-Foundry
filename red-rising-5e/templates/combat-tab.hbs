@@ -1,6 +1,53 @@
 <section class="tab rr-combat {{ tab.cssClass }}" data-tab="{{ tab.id }}" data-group="{{ tab.group }}">
 {{#with rr}}
 
+  {{#if classes}}
+  {{#each classes.boxes}}
+  <fieldset class="rr-box rr-class rr-{{ id }}">
+    <legend>{{ name }} {{ level }}{{#if path}}, {{ path }}{{/if}}</legend>
+    {{#each pools}}
+    <div class="rr-points">
+      <div class="rr-line"><strong>{{ label }}</strong><span class="rr-status">{{ what }}</span></div>
+      <div class="rr-line">
+        <span class="rr-pips">{{#each pips}}<button type="button" class="rr-pip {{#if on}}rr-full{{/if}}" data-rr="pool" data-set="1"
+          data-key="{{ ../key }}" data-index="{{ ../index }}" data-n="{{ n }}" aria-label="Set {{ ../label }} to {{ n }}" {{ disabled (not ../../../editable) }}></button>{{/each}}</span>
+        <span class="rr-buttons">
+          <button type="button" data-rr="pool" data-key="{{ key }}" data-index="{{ index }}" data-n="-1" aria-label="Lose 1" {{ disabled (not ../../editable) }}>&minus;</button>
+          <strong class="rr-count">{{ value }} / {{ max }}</strong>
+          <button type="button" data-rr="pool" data-key="{{ key }}" data-index="{{ index }}" data-n="1" aria-label="Gain 1" {{ disabled (not ../../editable) }}>+</button>
+        </span>
+      </div>
+    </div>
+    {{/each}}
+    {{#if facts.length}}<div class="rr-facts">{{#each facts}}<span><strong>{{ this.[0] }}</strong> {{ this.[1] }}</span>{{/each}}</div>{{/if}}
+    {{#if uses.length}}
+    <div class="rr-uses">{{#each uses}}
+      <span class="{{#if empty}}rr-spent{{/if}}">{{ name }}
+        <button type="button" data-rr="use" data-item="{{ id }}" data-n="1" aria-label="Spend one {{ name }}" {{ disabled (not ../../editable) }}>&minus;</button>
+        <strong>{{ value }}/{{ max }}</strong>
+        <button type="button" data-rr="use" data-item="{{ id }}" data-n="-1" aria-label="Get back one {{ name }}" {{ disabled (not ../../editable) }}>+</button></span>
+    {{/each}}</div>
+    {{/if}}
+    {{#if moves.length}}
+    <div class="rr-moves">{{#each moves}}
+      <button type="button" class="{{#if off}}rr-off{{/if}}" data-rr="move" data-item="{{ item }}" data-act="{{ act }}" data-tooltip="{{ text }}" {{ disabled (not ../../editable) }}>
+        <strong>{{ name }}</strong><em>{{ takes }}{{#if cost}}, {{ cost }}{{/if}}</em></button>
+    {{/each}}</div>
+    {{/if}}
+    <details class="rr-table"><summary>{{ name }} table</summary>
+      <table><thead><tr>{{#each table.head}}<th>{{ this }}</th>{{/each}}</tr></thead>
+      <tbody>{{#each table.rows}}<tr class="{{#if now}}rr-now{{/if}}">{{#each cells}}<td>{{ this }}</td>{{/each}}</tr>{{/each}}</tbody></table>
+    </details>
+  </fieldset>
+  {{/each}}
+  {{#if editable}}
+  <div class="rr-line rr-react">
+    {{#if classes.reaction}}<button type="button" data-rr="react" class="rr-chip"><span class="rr-light {{#if classes.reaction.ready}}rr-on{{/if}}">Reaction {{#if classes.reaction.ready}}ready{{else}}used{{/if}}</span></button>{{/if}}
+    {{#if classes.asks}}<button type="button" data-rr="ask" class="rr-chip" data-tooltip="Take the Hit, Pain Is a Teacher, Roll Clear and Afterimage">{{#if classes.ask}}Asks about class reactions when hit{{else}}Never asks about class reactions{{/if}}</button>{{/if}}
+  </div>
+  {{/if}}
+  {{/if}}
+
   {{#if armor}}
   <fieldset class="rr-box">
     <legend>{{ armor.name }}</legend>
