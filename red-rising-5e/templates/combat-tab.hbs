@@ -1,0 +1,109 @@
+<section class="tab rr-combat {{ tab.cssClass }}" data-tab="{{ tab.id }}" data-group="{{ tab.group }}">
+{{#with rr}}
+
+  {{#if armor}}
+  <fieldset class="rr-box">
+    <legend>{{ armor.name }}</legend>
+
+    {{#if armor.shield}}
+    <div class="rr-pool {{#unless armor.shield.up}}rr-dead{{/unless}}">
+      <div class="rr-line"><strong>PulseShield</strong><span class="rr-status">{{ armor.shield.status }}</span></div>
+      <div class="rr-bar rr-shield"><div style="width: {{ armor.shield.pct }}%"></div>
+        <label><input type="text" inputmode="numeric" data-rr="shield" data-item="{{ armor.id }}" value="{{ armor.shield.value }}"
+          aria-label="PulseShield points" {{ disabled (not editable) }}><span>/ {{ armor.shield.max }}</span></label></div>
+      {{#if editable}}<div class="rr-buttons">
+        <button type="button" data-rr="shieldUp" data-item="{{ armor.id }}">Restore</button>
+        <button type="button" data-rr="shieldDown" data-item="{{ armor.id }}">Overheat</button>
+      </div>{{/if}}
+    </div>
+    {{/if}}
+
+    {{#if armor.hull}}
+    <div class="rr-pool {{#if armor.down}}rr-dead{{/if}}">
+      <div class="rr-line"><strong>Hull</strong><span class="rr-status">{{ armor.hull.status }}</span></div>
+      <div class="rr-bar rr-hull"><div style="width: {{ armor.hull.pct }}%"></div>
+        <label><input type="text" inputmode="numeric" data-rr="hull" data-item="{{ armor.id }}" value="{{ armor.hull.value }}"
+          aria-label="Hull points" {{ disabled (not editable) }}><span>/ {{ armor.hull.max }}</span></label></div>
+      {{#if editable}}<div class="rr-buttons">
+        <button type="button" data-rr="repair" data-item="{{ armor.id }}">Repair</button></div>{{/if}}
+    </div>
+    {{/if}}
+
+    <div class="rr-facts">
+      <span><strong>DR</strong> {{ armor.dr }}</span>
+      {{#if armor.seal}}
+      <span><strong>Wound Seal</strong>
+        {{#if editable}}<button type="button" class="rr-chip" data-rr="seal" data-item="{{ armor.id }}">{{#if armor.seal.used}}Used{{else}}Ready{{/if}}</button>
+        {{else}}{{#if armor.seal.used}}Used{{else}}Ready{{/if}}{{/if}}</span>
+      {{/if}}
+    </div>
+  </fieldset>
+  {{else}}
+  <p class="rr-empty">No armor equipped. Equip a suit in the Inventory tab and its shield shows up here.</p>
+  {{/if}}
+
+  {{#if parry}}
+  <fieldset class="rr-box">
+    <legend>Parry</legend>
+    <div class="rr-line">
+      <span class="rr-light {{#if parry.ready}}rr-on{{/if}}">{{#if parry.ready}}Ready{{else}}{{ parry.why }}{{/if}}</span>
+      {{#if editable}}
+      <span class="rr-buttons">
+        <button type="button" data-rr="parry">Mark used / ready</button>
+        <button type="button" data-rr="block" data-tooltip="For a Sonic Detonator, Shoulder Check and similar. Click again to clear it.">Block</button>
+        <select data-rr="parryMode" aria-label="When a razor hits me">
+          {{#each parry.modes}}<option value="{{ value }}" {{#if selected}}selected{{/if}}>{{ label }}</option>{{/each}}
+        </select>
+      </span>
+      {{/if}}
+    </div>
+  </fieldset>
+  {{/if}}
+
+  <fieldset class="rr-box">
+    <legend>Weapons in Hand</legend>
+    {{#each weapons}}
+    <div class="rr-weapon {{#if down}}rr-dead{{/if}}">
+      <img src="{{ img }}" alt="">
+      <div class="rr-name"><strong>{{ name }}</strong>
+        {{#if down}}<span class="rr-status">No power, {{ left }}</span>
+        {{else if razor}}<span class="rr-status">In {{ form }} form</span>{{/if}}
+      </div>
+      <div class="rr-buttons">
+        {{#each acts}}
+        <button type="button" class="{{#if current}}rr-current{{/if}}" data-rr="attack" data-item="{{ ../id }}" data-act="{{ id }}"
+          {{ disabled (not ../../editable) }}>{{ name }}{{#if detail}} <em>{{ detail }}</em>{{/if}}</button>
+        {{/each}}
+        {{#if razor}}<button type="button" data-rr="form" data-item="{{ id }}" {{ disabled (not ../editable) }}
+          data-tooltip="Switch form without attacking" aria-label="Switch form"><i class="fa-solid fa-repeat" inert></i></button>{{/if}}
+        {{#if ammo}}
+        <span class="rr-ammo {{#if ammo.empty}}rr-warn{{/if}}">{{ ammo.value }}/{{ ammo.max }}</span>
+        <button type="button" data-rr="reload" data-item="{{ id }}" {{ disabled (not ../editable) }}>Reload</button>
+        {{/if}}
+      </div>
+    </div>
+    {{else}}
+    <p class="rr-empty">Nothing in hand. Equip a weapon in the Inventory tab.</p>
+    {{/each}}
+  </fieldset>
+
+  {{#if powered.length}}
+  <fieldset class="rr-box">
+    <legend>Powered Gear</legend>
+    {{#each powered}}
+    <div class="rr-weapon {{#if down}}rr-dead{{else if off}}rr-dead{{/if}}">
+      <img src="{{ img }}" alt="">
+      <div class="rr-name"><strong>{{ name }}</strong><span class="rr-status">{{ status }}</span></div>
+      <div class="rr-buttons">
+        {{#if toggles}}<button type="button" data-rr="toggle" data-item="{{ id }}" {{ disabled (not ../editable) }}>{{#if off}}Turn on{{else}}Turn off{{/if}}</button>{{/if}}
+        {{#if down}}<button type="button" data-rr="reboot" data-item="{{ id }}" {{ disabled (not ../editable) }}>Reboot</button>{{/if}}
+      </div>
+    </div>
+    {{/each}}
+    {{#if editable}}<div class="rr-buttons rr-end">
+      <button type="button" data-rr="emp"><i class="fa-solid fa-plug-circle-xmark" inert></i> Hit by a basic EMP</button></div>{{/if}}
+  </fieldset>
+  {{/if}}
+
+{{/with}}
+</section>

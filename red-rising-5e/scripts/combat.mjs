@@ -1,0 +1,495 @@
+/** Hooks that run the handbook's combat rules whenever damage is rolled or applied. */
+import { MOD, ACT } from "./const.mjs";
+import * as R from "./rules.mjs";
+import * as S from "./state.mjs";
+
+const HEALING = () => CONFIG.DND5E.healingTypes;
+
+/** Facts about the weapon behind an activity, saved on the damage message. */
+function hitFrom(activity, ammunition, critical) {
+  const item = activity.item;
+  const props = new Set([...(item.system.properties ?? []), ...(ammunition?.system?.properties ?? [])]);
+  return {
+    ...R.describeHit({
+      props, critical, flags: S.itemFlags(item),
+      whip: activity.id === ACT.whip,
+      razorsCrackShells: S.setting("razorsCrackShells")
+    }),
+    attack: activity.type === "attack",
+    source: item.uuid
+  };
+}
+
+const isWeaponAttack = a => (a?.type === "attack") && (a.item?.type === "weapon");
+
+/* ---------------------------------------------- */
+/*  Using weapons                                 */
+/* ---------------------------------------------- */
+
+/** Gear that an EMP has shut off can't be used. */
+function onPreUse(activity, usage, dialog, message) {
+  const actor = activity.actor;
+  const item = actor?.items.get(activity.item.id);
+  if ( !item || !S.usable(actor) ) return;
+  if ( S.isDown(actor, item) ) {
+    ui.notifications.warn(`${item.name} has no power.`);
+    return false;
+  }
+  const armor = S.armorOf(actor);
+  if ( (activity.type === "attack") && armor && S.itemFlags(armor).hull && S.isDown(actor, armor) ) {
+    ui.notifications.warn(`${armor.name} is dead weight. ${actor.name} can't attack from inside it.`);
+    return false;
+  }
+  // Go straight to the attack roll. The item's description doesn't need to be in chat every swing.
+  if ( isWeaponAttack(activity) && message && S.setting("skipItemCard") ) message.create = false;
+}
+
+/** Remember which form the razor is in, and say so when a second switch costs a bonus action. */
+function onPostUse(activity) {
+  const form = { [ACT.blade]: "blade", [ACT.whip]: "whip" }[activity.id];
+  const item = activity.actor?.items.get(activity.item.id);
+  if ( form && item ) setForm(item, form, { attack: true });
+}
+
+export async function setForm(item, form, { attack = false } = {}) {
+  if ( S.formOf(item) === form ) return;
+  const combat = S.combatOf(item.actor);
+  const now = combat ? `${combat.id}:${R.tick(combat.round, combat.turn)}` : null;
+  const spent = now && (S.itemFlags(item).toggled === now);
+  if ( attack && spent ) {
+    ui.notifications.info(`${item.name} already switched form with an attack this turn. This switch costs your bonus action.`);
+  }
+  const update = { [`flags.${MOD}.form`]: form };
+  if ( attack ) update[`flags.${MOD}.toggled`] = now;
+  await item.update(update);
+}
+
+/** DuroArmor doesn't help against razors, ion weapons or pulse weapons. */
+function onPreAttack(config, dialog, message) {
+  const item = config.subject?.item;
+  const targets = message.data?.system?.targets;
+  if ( !item || !targets?.length || !["rrRazor", "rrIon", "rrPulse"].some(p => S.hasProp(item, p)) ) return;
+  for ( const target of targets ) {
+    const actor = fromUuidSync(target.token ?? "", { strict: false })?.actor ?? fromUuidSync(target.actor ?? "", { strict: false });
+    const armor = actor && S.armorOf(actor);
+    if ( !armor || !S.itemFlags(armor).obsolete || (target.ac === null) ) continue;
+    const ac = actor.system.attributes.ac;
+    const bare = 10 + (actor.system.abilities.dex?.mod ?? 0);
+    target.ac = Math.min(target.ac, target.ac - ac.base + bare);
+  }
+  if ( targets.length === 1 ) config.target = targets[0].ac ?? undefined;
+}
+
+/* ---------------------------------------------- */
+/*  Rolling damage                                */
+/* ---------------------------------------------- */
+
+/** Overkill needs a person with no armor at all. */
+function isBarePerson(actor) {
+  if ( !actor || S.armorOf(actor) ) return false;
+  if ( actor.type === "character" ) return true;
+  if ( actor.type !== "npc" ) return false;
+  return (actor.system.details?.type?.value === "humanoid") && (actor.system.attributes.ac.calc === "unarmored");
+}
+
+/** Does this weapon turn a hit on these targets into a critical? */
+function isOverkill(activity, actors) {
+  const has = p => S.hasProp(activity.item, p);
+  return (has("rrRail") || has("rrPulse") || has("rrMelt")) && !!actors.length && actors.every(isBarePerson);
+}
+
+function onPreDamage(config, dialog, message) {
+  const activity = config.subject;
+  if ( !activity?.item || !activity.damage ) return;
+  const hit = hitFrom(activity, config.ammunition, !!config.isCritical);
+  const linked = !!message.data?.flags?.[MOD]?.attackId;
+  if ( hit.attack && !linked && !config.isCritical && isOverkill(activity, Array.from(game.user.targets, t => t.actor)) ) {
+    config.isCritical = hit.critical = hit.overkilled = true;
+    ui.notifications.info("Overkill: no armor, so this hit is a critical.");
+  }
+  // A known critical skips the damage window, where the Normal button would quietly halve the dice.
+  if ( hit.attack && config.isCritical ) dialog.configure = false;
+  message.data ??= {};
+  message.data.flags ??= {};
+  message.data.flags[MOD] = { ...(message.data.flags[MOD] ?? {}), hit };
+}
+
+/* ---------------------------------------------- */
+/*  Working out damage                            */
+/* ---------------------------------------------- */
+
+function hitOf(options) {
+  if ( options.rrHit ) return options.rrHit;
+  const message = options.originatingMessage ?? options.origin;
+  const saved = message?.flags?.[MOD]?.hit;
+  if ( !saved ) {
+    const activity = message?.getAssociatedActivity?.();
+    if ( !activity?.item || !activity.damage ) return { shieldFactor: 1 };
+    return hitFrom(activity, null, !!message.rolls?.some(r => r.isCritical));
+  }
+  // Read the crit off the dice, since the player can change it in the roll window.
+  const critical = message.rolls?.some(r => r.isCritical) ?? saved.critical;
+  const source = critical !== saved.critical ? fromUuidSync(saved.source, { strict: false }) : null;
+  if ( !source ) return { ...saved, critical };
+  const again = R.describeHit({
+    props: new Set(source.system.properties), flags: S.itemFlags(source), critical,
+    whip: saved.form === "whip", razorsCrackShells: S.setting("razorsCrackShells")
+  });
+  return { ...saved, ...again };
+}
+
+const skip = (actor, options) => !S.usable(actor) || (options.ignore === true) || (options.only === "healing");
+
+function onPreCalculate(actor, damages, options) {
+  if ( skip(actor, options) || options.rrDamages ) return;
+  options.rrDamages = Array.from(damages, d => ({ ...d }));
+}
+
+function onCalculate(actor, damages, options) {
+  if ( skip(actor, options) ) return;
+  const parts = damages.filter(d => (d.value > 0) && !(d.type in HEALING()));
+  if ( !parts.length ) return;
+  const hit = hitOf(options);
+  const before = Math.trunc(parts.reduce((t, d) => t + d.value, 0));
+  const target = S.defenses(actor);
+  const result = R.soak({ parts, hit, target, parry: options.rrParry === true });
+  damages.amount += result.hp - before;
+  options.rr = { result, hit, target, parts: parts.map(({ value, type }) => ({ value, type })) };
+}
+
+/* ---------------------------------------------- */
+/*  Applying damage                               */
+/* ---------------------------------------------- */
+
+function onPreApply(actor, amount, updates, options) {
+  const rr = options.rr;
+  if ( !rr || skip(actor, options) ) return;
+  const { hit, result, target } = rr;
+
+  // Parry comes first. Stop here, ask, then apply the same damage again with the answer.
+  if ( hit.razor && (options.rrParry === undefined) && !S.parryBlock(actor) ) {
+    askParry(actor, rr).then(yes => actor.applyDamage(options.rrDamages, {
+      ...options, rrParry: yes, rr: undefined, rrDamages: undefined, rrHit: hit
+    })).catch(err => console.error(`${MOD} | Parry failed`, err));
+    return false;
+  }
+
+  rr.before = S.snapshot(actor);
+  const gear = {};
+  const id = target.armor?.id;
+  const notes = [];
+
+  if ( id && target.shieldUp ) {
+    let left = result.shieldLeft;
+    // Rail: each hit after the first on the same target in a round does 1d8 more to the shield
+    if ( hit.rail && !hit.skipShield ) {
+      const combat = S.combatOf(actor);
+      const last = S.actorFlags(actor).rail ?? {};
+      if ( combat ) {
+        const again = (last.combat === combat.id) && (last.round === combat.round) && (last.source === hit.source);
+        if ( again && (left > 0) ) {
+          const extra = S.die(8);
+          left = Math.max(0, left - extra);
+          notes.push(`Rail deals ${extra} more to the shield`);
+        }
+        Object.assign(updates, {
+          [`flags.${MOD}.rail.combat`]: combat.id,
+          [`flags.${MOD}.rail.round`]: combat.round,
+          [`flags.${MOD}.rail.source`]: hit.source
+        });
+      }
+    }
+    if ( left !== target.shield ) gear.shield = left;
+    if ( left === 0 ) {
+      const rounds = S.die(4);
+      gear.shieldOff = { ...S.after(actor, rounds), reason: "overheat" };
+      notes.push(`<strong>PulseShield overheats.</strong> Back in ${rounds} round${rounds === 1 ? "" : "s"}`);
+    } else if ( hit.critical && S.itemFlags(target.armor).exposedGenerator ) {
+      gear.shieldOff = { ...S.endOfNextTurn(actor), reason: "generator" };
+      notes.push("<strong>The critical hits the generator.</strong> PulseShield is off until the end of their next turn");
+    }
+    rr.shieldNow = left;
+  }
+
+  if ( id && (result.hull > 0) ) {
+    gear.hull = result.hullLeft;
+    if ( result.hullBroken ) notes.push(`<strong>${S.esc(target.armor.name)} stops working.</strong> The pilot has to climb out`);
+  }
+  if ( id ) Object.assign(updates, S.gearUpdate(id, gear));
+
+  if ( options.rrParry ) {
+    const combat = S.combatOf(actor);
+    updates[`flags.${MOD}.parry.combat`] = combat?.id ?? null;
+    updates[`flags.${MOD}.parry.round`] = combat?.round ?? null;
+  }
+  rr.notes = notes;
+}
+
+async function onApplied(actor, amount, options) {
+  const rr = options.rr;
+  if ( !rr?.before ) return;
+  await woundSeal(actor, rr);
+  if ( S.setting("damageCards") ) await damageCard(actor, rr);
+}
+
+/** Wound Seal works during an EMP, so this only checks that the armor is worn. */
+async function woundSeal(actor, rr) {
+  const armor = S.armorOf(actor);
+  if ( !armor || !S.itemFlags(armor).woundSeal ) return;
+  const hp = actor.system.attributes.hp;
+  const half = hp.effectiveMax / 2;
+  if ( (hp.value <= 0) && (rr.before.hp.value > 0) ) {
+    if ( actor.type === "character" ) {
+      await actor.toggleStatusEffect("stable", { active: true });
+      rr.notes.push("Wound Seal closes. They're down but stable");
+    }
+    return;
+  }
+  if ( (hp.value > 0) && (hp.value < half) && (rr.before.hp.value >= half) && !S.gearState(actor, armor.id).sealUsed ) {
+    const heal = S.die(4) + S.die(4);
+    await actor.update({
+      "system.attributes.hp.value": Math.min(hp.effectiveMax, hp.value + heal),
+      ...S.gearUpdate(armor.id, { sealUsed: true })
+    });
+    rr.notes.push(`Wound Seal gives back ${heal} hit points`);
+  }
+}
+
+async function damageCard(actor, rr) {
+  const { result: r, hit, target } = rr;
+  const rows = [];
+  const row = (label, text) => rows.push(`<li><span>${label}</span><span>${text}</span></li>`);
+  row("Hit", `${r.incoming}${hit.form ? ` <em>(razor ${hit.form})</em>` : ""}${hit.critical ? " <em>(critical)</em>" : ""}${r.doubled ? " <em>(doubled)</em>" : ""}`);
+  if ( r.parried ) row("Parry", `&minus;${r.parried}`);
+  if ( target.shieldUp ) {
+    if ( hit.skipShield ) row("PulseShield", hit.form === "blade" ? "the blade passes through" : "bypassed");
+    else row("PulseShield", `&minus;${r.shield} <em>(${rr.shieldNow}/${target.shieldMax} left)</em>`);
+  }
+  if ( r.dr ) row("Armor", `&minus;${r.dr}`);
+  else if ( target.dr && (hit.skipDR || hit.shellKiller) ) row("Armor", "cut through");
+  if ( r.hull ) row("Hull", `&minus;${r.hull} <em>(${r.hullLeft}/${target.hullMax} left)</em>`);
+  const html = `<h4>${S.esc(actor.name)} loses ${r.hp} hit points</h4>
+    <ul class="rr-math">${rows.join("")}</ul>
+    ${rr.notes.map(n => `<p>${n}.</p>`).join("")}
+    <button type="button" data-rr-undo hidden><i class="fa-solid fa-rotate-left" inert></i> Undo</button>`;
+  return S.say(actor, html, { undo: { uuid: actor.uuid, before: rr.before } });
+}
+
+/* ---------------------------------------------- */
+/*  Asking about Parry                            */
+/* ---------------------------------------------- */
+
+async function askParry(actor, { hit, result, target, parts }) {
+  const mode = S.actorFlags(actor).parryMode ?? "ask";
+  if ( mode !== "ask" ) return mode === "always";
+  const parried = R.soak({ parts, hit, target, parry: true });
+  const data = { uuid: actor.uuid, name: actor.name, now: result.hp, then: parried.hp };
+  const owner = game.users.find(u => u.active && !u.isGM && (u.character?.uuid === actor.uuid))
+    ?? game.users.find(u => u.active && !u.isGM && actor.testUserPermission(u, "OWNER"));
+  if ( !owner || owner.isSelf ) return parryDialog(data);
+  try {
+    return (await owner.query(`${MOD}.parry`, data, { timeout: S.setting("parryTimeout") * 1000 })) === true;
+  } catch {
+    ui.notifications.warn(`${owner.name} didn't answer in time, so ${actor.name} doesn't Parry.`);
+    return false;
+  }
+}
+
+export function parryDialog({ name, now, then }) {
+  return foundry.applications.api.DialogV2.wait({
+    window: { title: `Parry: ${name}`, icon: "fa-solid fa-swords" },
+    content: `<p>A razor hits <strong>${S.esc(name)}</strong> for <strong>${now}</strong>.</p>
+      <p>Parry to take <strong>${then}</strong> instead. You can do this once per round, and it doesn't use your reaction.</p>`,
+    buttons: [
+      { action: "yes", label: "Parry", icon: "fa-solid fa-shield-halved", default: true, callback: () => true },
+      { action: "no", label: "Take the hit", icon: "fa-solid fa-droplet", callback: () => false }
+    ],
+    rejectClose: false
+  }).then(answer => answer === true);
+}
+
+/* ---------------------------------------------- */
+/*  From attack roll to damage roll               */
+/* ---------------------------------------------- */
+
+/** Everything needed to roll damage for an attack that is already in chat. */
+function damageFor(message) {
+  const activity = message.getAssociatedActivity();
+  if ( !isWeaponAttack(activity) ) return null;
+  const { ability, ammunitionItem: ammunition, mode: attackMode } = message.system;
+  const all = message.system.evaluatedTargets ?? [];
+  const hits = all.filter(t => !t.isMiss);
+  const actors = hits.map(t => fromUuidSync(t.token ?? "", { strict: false })?.actor
+    ?? fromUuidSync(t.actor ?? "", { strict: false })).filter(Boolean);
+  const natural = !!message.rolls[0]?.isCritical;
+  const overkill = !natural && isOverkill(activity, actors);
+  return { activity, all, hits, natural, overkill, config: {
+    ability: ability ?? undefined, ammunition, attackMode: attackMode ?? undefined, isCritical: natural || overkill
+  } };
+}
+
+/** The dice this will roll, with a critical already doubled. */
+function formulaFor({ activity, config }) {
+  try {
+    const process = activity.getDamageConfig({ ...config });
+    process.critical ??= {};
+    process.critical.multiplyNumeric ??= game.settings.get("dnd5e", "criticalDamageModifiers");
+    process.critical.powerfulCritical ??= game.settings.get("dnd5e", "criticalDamageMaxDice");
+    return process.rolls.map(r => {
+      const options = { ...(r.options ?? {}), isCritical: config.isCritical };
+      return CONFIG.Dice.DamageRoll.fromConfig({ ...r, options }, process).formula;
+    }).join(" + ");
+  } catch ( err ) {
+    console.warn(`${MOD} | Could not preview damage`, err);
+    return "";
+  }
+}
+
+export async function rollDamageFor(message, extra = "") {
+  const found = damageFor(message);
+  if ( !found ) return;
+  const { activity, config } = found;
+  if ( extra ) {
+    if ( !Roll.validate(extra) ) return ui.notifications.warn(`"${extra}" isn't something Foundry can roll.`);
+    const type = activity.damage.parts[0]?.types?.first?.() ?? activity.item.system.damage.base.types.first();
+    config.rolls = [{ parts: [extra], data: activity.getRollData(), options: { type, types: [type], properties: [] } }];
+  }
+  return activity.rollDamage(config, { configure: false }, { data: {
+    flags: { [MOD]: { attackId: message.id } }, system: { targets: message.system.toObject().targets }
+  } });
+}
+
+/** After a hit, put the damage roll right in front of whoever attacked. */
+async function onPostAttack(rolls, { subject }) {
+  if ( !isWeaponAttack(subject) || !S.setting("damagePopup") ) return;
+  const message = rolls[0]?.parent;
+  if ( message?.type !== "attack" ) return;
+  const found = damageFor(message);
+  if ( !found || (found.all.length && !found.hits.length) ) return;
+  const { hits, natural, overkill, activity } = found;
+  const who = hits.map(t => S.esc(t.name)).join(", ");
+  const head = natural ? "Critical hit!" : overkill ? "Overkill!" : hits.length ? "Hit!" : `Rolled ${rolls[0].total}`;
+  const why = overkill ? "<p>No armor, so this counts as a critical.</p>" : "";
+  const whip = activity.id === ACT.whip;
+  const answer = await foundry.applications.api.DialogV2.wait({
+    window: { title: `${subject.item.name}: ${subject.name || "Attack"}`, icon: "fa-solid fa-burst" },
+    classes: ["rr-popup"], position: { width: 360 },
+    content: `<div class="rr-hit"><h3>${head}</h3>
+      <p>${who ? `You hit <strong>${who}</strong>.` : "No target was picked. If it hits, roll damage."}</p>${why}
+      <p class="rr-dice">${S.esc(formulaFor(found))}</p>
+      <label>Extra damage <input type="text" name="extra" placeholder="none, or something like 1d4"></label></div>`,
+    buttons: [
+      { action: "roll", label: "Roll Damage", icon: "fa-solid fa-burst", default: true, class: "rr-big",
+        callback: (event, button) => ({ roll: true, extra: button.form.elements.extra.value.trim() }) },
+      ...(whip && S.hasProp(subject.item, "rrRazor") ? [{
+        action: "grapple", label: "Grapple Instead", icon: "fa-solid fa-link", callback: () => ({ grapple: true })
+      }] : []),
+      { action: "no", label: hits.length ? "Not Now" : "It Missed", icon: "fa-solid fa-xmark", callback: () => null }
+    ],
+    rejectClose: false
+  });
+  if ( answer?.roll ) return rollDamageFor(message, answer.extra);
+  if ( answer?.grapple ) {
+    const a = subject.actor.system;
+    const dc = 8 + a.attributes.prof + Math.max(a.abilities.str.mod, a.abilities.dex.mod);
+    return S.say(subject.actor, `<strong>${S.esc(subject.actor.name)}</strong> wraps the whip around ${who || "the target"} instead of dealing damage. Large or smaller creatures are grappled, escape DC ${dc}.`);
+  }
+}
+
+/** A full-size damage button on the attack roll itself, for rolling later. */
+function addDamageButton(message, html) {
+  if ( (message.type !== "attack") || !(message.isAuthor || game.user.isGM) ) return;
+  const found = damageFor(message);
+  if ( !found || (found.all.length && !found.hits.length) ) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "rr-roll-damage";
+  button.innerHTML = `<i class="fa-solid fa-burst" inert></i> Roll Damage${found.config.isCritical ? " (Critical)" : ""}`;
+  button.addEventListener("click", () => rollDamageFor(message));
+  (html.querySelector(".message-content") ?? html).append(button);
+}
+
+/* ---------------------------------------------- */
+/*  Applying hits on their own                    */
+/* ---------------------------------------------- */
+
+/** When attack damage is rolled, the active GM's game applies it to every target that was hit. */
+async function onMessage(message) {
+  if ( !S.isActive() || (message.type !== "damage") || !S.setting("autoApply") ) return;
+  if ( !message.flags?.[MOD]?.hit?.attack ) return;
+  let attack = game.messages.get(message.flags[MOD].attackId);
+  if ( !attack ) {
+    const origin = message.getOriginatingMessage();
+    if ( origin && (origin !== message) ) attack = origin.getAssociatedRolls("attack").pop();
+  }
+  const targets = (attack?.system.evaluatedTargets ?? []).filter(t => !t.isMiss);
+  if ( !targets.length ) return;
+  const damages = message.rolls.filter(r => !(r.options.type in HEALING())).map(r => ({
+    value: Math.max(0, r.total), type: r.options.type, properties: new Set(r.options.properties ?? [])
+  }));
+  if ( !damages.length ) return;
+  const names = [];
+  for ( const t of targets ) {
+    const actor = fromUuidSync(t.token ?? "", { strict: false })?.actor ?? fromUuidSync(t.actor ?? "", { strict: false });
+    if ( !actor ) continue;
+    const options = message.system.getDamageApplicationOptions({ multiplier: 1 });
+    await actor.applyDamage(damages, { ...options, isDelta: true, origin: message, originatingMessage: message });
+    names.push(t.name);
+  }
+  if ( names.length ) await message.setFlag(MOD, "applied", names);
+}
+
+function onRenderMessage(message, html) {
+  addDamageButton(message, html);
+  const f = message.flags?.[MOD];
+  if ( !f ) return;
+  if ( f.applied?.length ) {
+    const note = document.createElement("p");
+    note.className = "rr-applied";
+    note.textContent = `Already applied to ${f.applied.join(", ")}`;
+    (html.querySelector(".message-content") ?? html).append(note);
+  }
+  const undo = html.querySelector("[data-rr-undo]");
+  if ( undo && f.undo && game.user.isGM ) {
+    undo.hidden = false;
+    if ( f.undone ) {
+      undo.disabled = true;
+      undo.textContent = "Undone";
+    } else undo.addEventListener("click", async () => {
+      undo.disabled = true;
+      const actor = await fromUuid(f.undo.uuid);
+      if ( !actor ) return ui.notifications.warn("That creature is gone.");
+      await S.restore(actor, f.undo.before);
+      if ( (f.undo.before.hp.value > 0) && actor.statuses.has("stable") ) await actor.toggleStatusEffect("stable", { active: false });
+      await message.setFlag(MOD, "undone", true);
+    });
+  }
+}
+
+/** Resting refills shields, resets Wound Seal and clears anything but fried gear. */
+async function onRest(actor) {
+  const gear = S.actorFlags(actor).gear;
+  if ( !gear ) return;
+  const updates = {};
+  for ( const [id, g] of Object.entries(gear) ) {
+    const change = { shield: null, shieldOff: null, sealUsed: null };
+    if ( g?.emp && !g.emp.fried ) change.emp = null;
+    Object.assign(updates, S.gearUpdate(id, change));
+  }
+  await actor.update(updates);
+}
+
+export function registerCombat() {
+  Hooks.on("dnd5e.preUseActivity", onPreUse);
+  Hooks.on("dnd5e.postUseActivity", onPostUse);
+  Hooks.on("dnd5e.preRollAttack", onPreAttack);
+  Hooks.on("dnd5e.postRollAttack", onPostAttack);
+  Hooks.on("dnd5e.preRollDamage", onPreDamage);
+  Hooks.on("dnd5e.preCalculateDamage", onPreCalculate);
+  Hooks.on("dnd5e.calculateDamage", onCalculate);
+  Hooks.on("dnd5e.preApplyDamage", onPreApply);
+  Hooks.on("dnd5e.applyDamage", onApplied);
+  Hooks.on("dnd5e.restCompleted", onRest);
+  Hooks.on("createChatMessage", onMessage);
+  Hooks.on("renderChatMessageHTML", onRenderMessage);
+}

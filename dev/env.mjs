@@ -1,0 +1,94 @@
+// A small stand-in for Foundry. Damage goes through the real applyDamage/calculateDamage code from dnd5e 6.1.2.
+import fs from "node:fs";
+const src = fs.readFileSync("/home/claude/ref/dnd5e/module/documents/actor/actor.mjs", "utf8").split("\n");
+const from = src.findIndex(l => l.startsWith("  async applyDamage("));
+const to = src.findIndex((l, i) => i > from && l.startsWith("  async applyTempHP("));
+let end = to; while ( !src[end].startsWith("  /* ---") ) end--;
+const body = src.slice(from, end).join("\n");
+fs.writeFileSync("test/_real.mjs", `const simplifyBonus = v => Number(v) || 0;\nexport default Base => class extends Base {\n${body}\n}`);
+
+const isObj = o => o && typeof o === "object" && (o.constructor === Object);
+export const merge = (t, s) => { for ( const [k, v] of Object.entries(s) ) { if ( isObj(v) && isObj(t[k]) ) merge(t[k], v); else t[k] = isObj(v) ? merge({}, v) : v; } return t; };
+export const expand = o => { const out = {}; for ( const [k, v] of Object.entries(o) ) { const p = k.split("."); let c = out; while ( p.length > 1 ) c = c[p.shift()] ??= {}; if ( isObj(v) && isObj(c[p[0]]) ) merge(c[p[0]], expand(v)); else c[p[0]] = isObj(v) ? expand(v) : v; } return out; };
+const clone = o => o instanceof Set ? new Set(o) : Array.isArray(o) ? o.map(clone) : isObj(o) ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, clone(v)])) : o;
+Math.clamp = (v, a, b) => Math.min(b, Math.max(a, v)); Number.isNumeric = n => n !== null && n !== "" && !Array.isArray(n) && !isObj(n) && Number.isFinite(+n);
+
+const hooks = {};
+globalThis.Hooks = {
+  on: (n, f) => { (hooks[n] ??= []).push(f); return 1; }, once: (n, f) => Hooks.on(n, f),
+  call: (n, ...a) => (hooks[n] ?? []).every(f => f(...a) !== false), callAll: (n, ...a) => { (hooks[n] ?? []).forEach(f => f(...a)); return true; },
+  hooks
+};
+globalThis.foundry = { utils: { deepClone: clone, isEmpty: o => !o || !Object.keys(o).length, escapeHTML: s => s, getProperty: (o, k) => k.split(".").reduce((c, p) => c?.[p], o), mergeObject: merge }, applications: { api: { DialogV2: { wait: async () => { log.dialogs++; return dialogAnswer.value; } } } } };
+export const dialogAnswer = { value: true }; export const log = { dialogs: 0, chat: [], notes: [] };
+const settings = {};
+class Coll extends Map { find(f) { for ( const v of this.values() ) if ( f(v) ) return v; } filter(f) { return [...this.values()].filter(f); } some(f) { return this.filter(f).length > 0; } map(f) { return [...this.values()].map(f); } forEach(f) { [...this.values()].forEach(f); } [Symbol.iterator]() { return this.values(); } }
+const gm = { id: "gm", isSelf: true, isGM: true, active: true, name: "GM", targets: new Set() };
+globalThis.game = {
+  userId: "gm", user: gm, users: Object.assign([gm], { activeGM: gm }), time: { worldTime: 1000 }, combats: Object.assign([], {}), combat: null, actors: new Coll(), scenes: {}, messages: new Coll(),
+  modules: new Map([["red-rising-5e", {}]]), settings: { register: (m, k, d) => settings[k] = d.default, get: (m, k) => settings[k], values: settings }
+};
+globalThis.canvas = { tokens: { controlled: [] } };
+globalThis.ui = { notifications: { warn: m => log.notes.push(m), info: m => log.notes.push(m) } };
+const uuids = new Map(); globalThis.fromUuidSync = u => uuids.get(u) ?? null; globalThis.fromUuid = async u => uuids.get(u);
+export const nextDice = []; globalThis.CONFIG = {
+  Dice: { randomUniform: () => nextDice.length ? nextDice.shift() : 0.5 }, queries: {},
+  DND5E: { healingTypes: { healing: {}, temphp: {}, maximum: {} }, damageTypes: { slashing: { isPhysical: true }, piercing: { isPhysical: true }, bludgeoning: { isPhysical: true }, force: {}, fire: {}, lightning: {}, poison: {} }, damageResistanceTypes: {}, itemProperties: {}, validProperties: { weapon: new Set(), equipment: new Set(), consumable: new Set() }, weaponTypes: {}, weaponTypeMap: {}, weaponProficiencies: {}, weaponProficienciesMap: {}, consumableTypes: {}, currencies: { gp: {} } }
+};
+export const attackers = {};
+globalThis.ChatMessage = { getSpeaker: () => ({}), create: async d => { const m = { ...d, id: `m${log.chat.length}`, type: d.type ?? "base", setFlag: async (s, k, v) => { (m.flags[s] ??= {})[k] = v; } }; log.chat.push(m); Hooks.callAll("createChatMessage", m); return m; } };
+class Sheet { static PARTS = { header: {}, details: {}, spells: {}, warnings: {}, tabs: {} }; static TABS = [{ tab: "details" }, { tab: "spells" }]; }
+export class NSheet { static PARTS = { header: {}, features: {}, spells: {}, tabs: {} }; static TABS = [{ tab: "features" }, { tab: "spells" }]; }
+class AAD { get availableAbilities() { return new Set(["str"]); } }
+globalThis.dnd5e = { applications: { actor: { CharacterActorSheet: Sheet, NPCActorSheet: NSheet } }, dataModels: { activity: { AttackActivityData: AAD } } };
+
+const all = JSON.parse(fs.readFileSync("tmp-packs/all.json"));
+const lib = Object.fromEntries(["razors", "melee", "guns", "armor", "emps"].flatMap(k => all[k]).map(i => [i.name, i]));
+const Real = (await import("./_real.mjs")).default;
+class BaseActor {
+  constructor(name, { type = "character", hp = 95, gear = [], prof = 1, owner = false, dr = [] } = {}) {
+    this.name = name; this.id = name; this.uuid = `Actor.${name}`; this.type = type; this.flags = {}; this.statuses = new Set(); this.isOwner = true; this.hasPlayerOwner = owner; this.effects = []; this.items = new Coll();
+    this._hp = { value: hp, max: hp, temp: 0, tempmax: 0 }; this.dexSave = 0;
+    for ( const n of gear ) this.add(n, prof);
+    this.system = { traits: { di: { value: new Set() }, dr: { value: new Set(dr) }, dv: { value: new Set() }, ci: { value: new Set() } }, details: { type: { value: "humanoid" } }, abilities: { dex: { mod: 4 } }, attributes: {} };
+    this.prep(); game.actors.set(this.id, this); uuids.set(this.uuid, this);
+  }
+  add(name, prof = 1) {
+    const d = clone(lib[name]); const actor = this;
+    const item = { id: `${name}`, uuid: `${this.uuid}.Item.${name}`, name, img: d.img, type: d.type, flags: d.flags, actor: this, parent: this, documentName: "Item", system: { ...d.system, equipped: true, properties: new Set(d.system.properties), proficiencyMultiplier: prof, isArmor: ["light", "medium", "heavy", "shield"].includes(d.system.type.value), uses: { ...d.system.uses, max: d.system.uses.max, value: +d.system.uses.max - d.system.uses.spent } },
+      async update(u) { merge(item, expand(u)); actor.prep(); Hooks.callAll("updateItem", item, expand(u), {}, "gm"); } };
+    item.system.activities = new Coll(Object.entries(d.system.activities).map(([k, a]) => [k, { ...a, id: k, canUse: true, item, actor, labels: { damages: (a.damage?.parts?.length ? a.damage.parts : [d.system.damage?.base]).filter(p => p?.number).map(p => ({ formula: `${p.number}d${p.denomination}` })) } }]));
+    this.items.set(item.id, item); uuids.set(item.uuid, item); return item;
+  }
+  get itemTypes() { const o = { weapon: [], equipment: [], spell: [] }; this.items.forEach(i => (o[i.type] ??= []).push(i)); return o; }
+  prep() {
+    const eq = this.itemTypes.equipment.filter(i => i.system.equipped), armor = eq.find(i => ["light", "medium", "heavy"].includes(i.system.type.value)) ?? null, shield = eq.find(i => i.system.type.value === "shield") ?? null;
+    const base = armor ? armor.system.armor.value : 14, bonus = this.effects.flatMap(e => e.system.changes).filter(c => c.key.endsWith("ac.bonus")).reduce((t, c) => t + +c.value, 0);
+    const h = this._hp; this.system.attributes = { hp: { ...h, effectiveMax: h.max + h.tempmax, damage: h.max + h.tempmax - h.value }, ac: { equippedArmor: armor, equippedShield: shield, base, value: base + (shield ? 2 : 0) + bonus, calc: armor ? "armored" : "unarmored" } };
+    this.system._source = { attributes: { hp: { ...h } } };
+  }
+  getRollData() { return {}; } testUserPermission() { return false; } getActiveTokens() { return this.tokens ?? []; }
+  async update(u) { const e = expand(u); if ( e.system?.attributes?.hp ) merge(this._hp, e.system.attributes.hp); if ( e.flags ) merge(this.flags, e.flags); this.prep(); Hooks.callAll("updateActor", this, e, {}, "gm"); return this; }
+  async toggleStatusEffect(s) { this.statuses.add(s); }
+  async rollSavingThrow() { return [{ total: this.dexSave }]; }
+  async deleteEmbeddedDocuments(t, ids) { this.effects = this.effects.filter(e => !ids.includes(e.id)); this.prep(); }
+  async createEmbeddedDocuments(t, d) { d.forEach(x => this.effects.push({ ...x, id: `e${Math.random()}` })); this.prep(); }
+}
+export const Actor = Real(BaseActor);
+export function fight(...actors) { const c = { id: "fight", started: true, round: 1, turn: 0, combatants: actors.map(actor => ({ actor })), turns: actors.map(actor => ({ actor })) }; game.combats.length = 0; game.combats.push(c); game.combat = c; return c; }
+export async function go(c, round, turn) { Object.assign(c, { round, turn }); Hooks.callAll("updateCombat", c, { round, turn }); await settle(); }
+export const settle = async () => { for ( let i = 0; i < 30; i++ ) await new Promise(r => setImmediate(r)); };
+/** Roll damage the way an attack card does, through the module's own hooks. */
+export function damageMessage(attacker, weapon, act, dice, { critical = false } = {}) {
+  const item = attacker.items.get(weapon), activity = item.system.activities.get(act), config = { subject: activity, isCritical: critical, rolls: [] }, message = { data: {} }, dialog = {};
+  Hooks.call("dnd5e.preRollDamage", config, dialog, message);
+  const type = activity.damage.parts[0]?.types[0] ?? item.system.damage.base.types[0];
+  return { type: "damage", id: "dmg", flags: message.data.flags, config, dialog, rolls: [{ total: dice, isCritical: config.isCritical, options: { type, properties: [] } }], system: { getDamageApplicationOptions: o => ({ ...o, ignore: { immunity: undefined, resistance: undefined, vulnerability: undefined } }) }, setFlag: async () => {} };
+}
+export async function hit(target, message) {
+  const damages = message.rolls.map(r => ({ value: r.total, type: r.options.type, properties: new Set() }));
+  await target.applyDamage(damages, { ...message.system.getDamageApplicationOptions({ multiplier: 1 }), isDelta: true, origin: message, originatingMessage: message });
+  await settle();
+}
+await import("../red-rising-5e/scripts/main.mjs");
+Hooks.callAll("init"); Hooks.callAll("ready"); await settle();

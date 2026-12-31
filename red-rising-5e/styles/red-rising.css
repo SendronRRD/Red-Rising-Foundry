@@ -1,0 +1,46 @@
+.rr-combat { --rr-red: #a3202c; --rr-blue: #2f7fc1; --rr-steel: #7b8794; padding: 4px 2px; }
+.rr-combat .rr-box { margin: 0 0 10px; padding: 6px 10px 10px; border: 1px solid var(--dnd5e-color-gold, #9f9275); border-radius: 5px; }
+.rr-combat .rr-box > legend { padding: 0 6px; font-weight: bold; }
+.rr-combat .rr-line, .rr-combat .rr-facts { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rr-combat .rr-facts { justify-content: flex-start; gap: 18px; margin-top: 6px; }
+.rr-combat .rr-pool + .rr-pool { margin-top: 10px; }
+.rr-combat .rr-status { font-size: 0.85em; opacity: 0.8; }
+.rr-combat .rr-bar { position: relative; height: 26px; margin: 4px 0; border-radius: 4px; background: #1d2126; overflow: hidden; }
+.rr-combat .rr-bar > div { position: absolute; inset: 0 auto 0 0; transition: width 0.25s; }
+.rr-combat .rr-shield > div { background: linear-gradient(#5aa9e6, var(--rr-blue)); }
+.rr-combat .rr-hull > div { background: linear-gradient(#a7b1bb, var(--rr-steel)); }
+.rr-combat .rr-bar label { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; height: 100%; color: #fff; font-weight: bold; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.rr-combat .rr-bar input { width: 48px; height: 22px; padding: 0; border: none; background: transparent; color: #fff; font-weight: bold; text-align: right; text-shadow: inherit; }
+.rr-combat .rr-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: wrap; }
+.rr-combat .rr-buttons button, .rr-combat .rr-chip { width: auto; min-height: 24px; height: auto; padding: 2px 8px; line-height: 1.3; font-size: 0.85em; }
+.rr-combat .rr-buttons select { width: auto; height: 26px; }
+.rr-combat .rr-buttons button em { font-style: normal; opacity: 0.75; }
+.rr-combat .rr-buttons button.rr-current { border-color: var(--rr-red); box-shadow: inset 0 0 0 1px var(--rr-red); }
+.rr-combat .rr-end { margin-top: 8px; }
+.rr-combat .rr-weapon { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+.rr-combat .rr-weapon + .rr-weapon { border-top: 1px solid rgb(128 128 128 / 30%); }
+.rr-combat .rr-weapon img { flex: 0 0 32px; width: 32px; height: 32px; object-fit: cover; border: none; border-radius: 3px; }
+.rr-combat .rr-name { flex: 1 1 130px; display: flex; flex-direction: column; }
+.rr-combat .rr-dead img, .rr-combat .rr-dead .rr-bar { filter: grayscale(1); opacity: 0.6; }
+.rr-combat .rr-dead .rr-status, .rr-combat .rr-warn { color: var(--rr-red); font-weight: bold; opacity: 1; }
+.rr-combat .rr-light::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--rr-steel); }
+.rr-combat .rr-light.rr-on::before { background: #3f9d4f; }
+.rr-combat .rr-empty { margin: 6px 0; font-style: italic; opacity: 0.8; }
+.theme-dark .rr-combat { --rr-red: #ff6b75; }
+
+.rr-card h4 { margin: 0 0 4px; font-weight: bold; }
+.rr-card p { margin: 4px 0; }
+.rr-card .rr-math { margin: 0; padding: 0; list-style: none; }
+.rr-card .rr-math li { display: flex; justify-content: space-between; gap: 8px; margin: 0; border-bottom: 1px dotted rgb(128 128 128 / 50%); }
+.rr-applied { margin: 4px 0 0; font-size: 0.85em; font-style: italic; opacity: 0.8; }
+
+.rr-hit { text-align: center; }
+.rr-hit h3 { margin: 0; border: none; font-size: 1.6em; font-weight: bold; color: #a3202c; }
+.theme-dark .rr-hit h3 { color: #ff6b75; }
+.rr-hit p { margin: 4px 0; }
+.rr-hit .rr-dice { font-size: 1.3em; font-weight: bold; }
+.rr-hit label { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0; }
+.rr-hit input { width: 190px; }
+.rr-popup .form-footer { flex-wrap: wrap; }
+.rr-popup button.rr-big { flex: 1 0 100%; min-height: 44px; font-size: 1.2em; font-weight: bold; }
+button.rr-roll-damage { width: 100%; min-height: 38px; margin-top: 6px; font-size: 1.1em; font-weight: bold; }

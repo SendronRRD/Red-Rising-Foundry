@@ -1,0 +1,71 @@
+{
+  "id": "red-rising-5e",
+  "title": "Red Rising 5e",
+  "version": "0.1.1",
+  "url": "https://github.com/SendronRRD/Red-Rising-Foundry",
+  "manifest": "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main/module.json",
+  "download": "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main/releases/red-rising-5e-0.1.1.zip",
+  "description": "Red Rising combat for D&D 5e: razors, pulseShields, damage reduction, Parry and EMPs. Stage 1 of 6.",
+  "authors": [
+    {
+      "name": "Joshua"
+    }
+  ],
+  "compatibility": {
+    "minimum": "14.367",
+    "verified": "14"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "6.1.0",
+          "verified": "6.1.2"
+        }
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/red-rising.css"
+  ],
+  "packs": [
+    {
+      "name": "gear",
+      "label": "Red Rising: Weapons and Armor",
+      "path": "packs/gear",
+      "type": "Item",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
+      "name": "test-actors",
+      "label": "Red Rising: Test Characters",
+      "path": "packs/test-actors",
+      "type": "Actor",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "NONE",
+        "ASSISTANT": "OWNER"
+      }
+    }
+  ],
+  "packFolders": [
+    {
+      "name": "Red Rising",
+      "sorting": "m",
+      "color": "#7a1620",
+      "packs": [
+        "gear",
+        "test-actors"
+      ]
+    }
+  ]
+}

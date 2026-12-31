@@ -1,0 +1,63 @@
+import { MOD } from "./const.mjs";
+import * as R from "./rules.mjs";
+import * as S from "./state.mjs";
+import { registerCombat, parryDialog } from "./combat.mjs";
+import { registerEmp, detonate, empActor } from "./emp.mjs";
+import { addTab, addConfig, patchWhip } from "./sheet.mjs";
+
+function settings() {
+  const add = (key, name, hint, def, extra = {}) => game.settings.register(MOD, key, {
+    name, hint, scope: "world", config: true, type: Boolean, default: def, ...extra
+  });
+  add("damagePopup", "Pop up the damage roll after a hit",
+    "When a weapon attack hits, a window opens with a Roll Damage button. The button is also on the attack roll in chat.", true);
+  add("skipItemCard", "Keep item descriptions out of chat when attacking",
+    "Attacks go straight to the roll. You can still open the item to read it.", true);
+  add("autoApply", "Apply attack damage automatically",
+    "When damage is rolled for an attack, everyone it hit takes the damage right away. The GM gets an Undo button. Turn this off to click Apply yourself.", true);
+  add("damageCards", "Show the damage breakdown",
+    "Post a card showing what Parry, the pulseShield, armor and hull stopped. Cards about NPCs go to the GM only.", true);
+  add("razorsCrackShells", "Razors deal double damage to starShells",
+    "The handbook gives razors double damage to vehicles and hulls. Turn this on if a starShell counts as one.", false);
+  add("hideSpells", "Hide the Spells tab", "The tab still shows on anyone who has a spell.", true, { requiresReload: true });
+  add("parryTimeout", "Seconds to answer a Parry", "If the player doesn't answer in time, they don't Parry.", 30, {
+    type: Number, range: { min: 10, max: 120, step: 5 }
+  });
+}
+
+Hooks.once("init", () => {
+  settings();
+  addConfig();
+  patchWhip();
+  addTab();
+  registerCombat();
+  registerEmp();
+  CONFIG.queries[`${MOD}.parry`] = data => parryDialog(data);
+  game.modules.get(MOD).api = { detonate, empActor, rules: R, state: S };
+});
+
+/** Keep effects in step with whatever gear is worn and working. */
+const mine = userId => userId === game.userId;
+const parentActor = item => (item.parent?.documentName === "Actor") ? item.parent : null;
+const syncItem = (item, userId) => { if ( mine(userId) && parentActor(item) ) S.syncEffects(item.parent); };
+
+Hooks.on("createItem", (item, options, userId) => syncItem(item, userId));
+Hooks.on("deleteItem", (item, options, userId) => syncItem(item, userId));
+Hooks.on("updateItem", (item, changes, options, userId) => {
+  if ( changes.system || changes.flags?.[MOD] ) syncItem(item, userId);
+});
+Hooks.on("createActor", (actor, options, userId) => { if ( mine(userId) ) S.syncEffects(actor); });
+Hooks.on("updateActor", (actor, changes, options, userId) => {
+  if ( mine(userId) && changes.flags?.[MOD]?.gear ) S.syncEffects(actor);
+});
+
+/** Timers. Only one GM's game runs these, so nothing happens twice. */
+Hooks.on("updateCombat", (combat, changes) => { if ( ("round" in changes) || ("turn" in changes) ) S.tickAll(); });
+Hooks.on("deleteCombat", () => S.tickAll());
+Hooks.on("updateWorldTime", () => S.tickAll());
+
+Hooks.once("ready", async () => {
+  if ( !S.isActive() ) return;
+  for ( const actor of game.actors ) await S.syncEffects(actor);
+  await S.tickAll();
+});
