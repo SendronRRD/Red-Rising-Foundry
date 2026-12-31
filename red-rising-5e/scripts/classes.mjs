@@ -56,8 +56,6 @@ export function isMyTurn(actor) {
   return !c || (c.turns[c.turn ?? 0]?.actor?.uuid === actor.uuid);
 }
 
-/** Momentum that Unbroken protects can't be spent or lost during a fight. */
-export const floorOf = actor => has(actor, "berserker/unbroken") && S.combatOf(actor) ? 4 : 0;
 
 const riposte = actor => has(actor, "zephyr/riposte");
 export function canReact(actor, snap = false) {
@@ -234,11 +232,10 @@ export function plan(activity, { target = null, critical = false, facts = null, 
   /* Choices that turn the hit into a critical come first, since other things depend on them. */
   let momentum = c.momentum;
   let cadence = c.cadence;
-  const floor = floorOf(actor);
   if ( !critical ) {
-    if ( (kind === "melee") && has(actor, "helldiver/breakthrough") && (momentum > floor) && (momentum >= poolMax(actor, "momentum")) ) {
-      if ( line("breakthrough", `Breakthrough: spend ${momentum - floor} Momentum to make it a critical`, { on: false }) ) {
-        momentum = floor; out.crit = true;
+    if ( (kind === "melee") && has(actor, "helldiver/breakthrough") && momentum && (momentum >= poolMax(actor, "momentum")) ) {
+      if ( line("breakthrough", `Breakthrough: spend ${momentum} Momentum to make it a critical`, { on: false }) ) {
+        momentum = 0; out.crit = true;
       }
     }
     const gap = cadenceCost(actor, 4, target);
@@ -421,7 +418,7 @@ export function defenses(actor, hit) {
   const list = [];
   const react = canReact(actor);
   const melee = hit.kind !== "ranged";
-  if ( react && has(actor, "berserker/momentum-moves") && ((c.momentum - floorOf(actor)) >= 2) ) list.push({ id: "take", label: "Take the Hit (2 Momentum)", halve: true });
+  if ( react && has(actor, "berserker/momentum-moves") && (c.momentum >= 2) ) list.push({ id: "take", label: "Take the Hit (2 Momentum)", halve: true });
   if ( react && melee && has(actor, "orion/roll-clear") && c.beads.some(b => b.points > 0) ) list.push({ id: "clear", label: "Roll Clear (1 Bead)", halve: true });
   const after = featureItem(actor, "zephyr/afterimage");
   if ( after && (c.cadence >= 2) && ((after.system.uses?.value ?? 0) > 0) && !turnOf(actor).once.includes("after") ) list.push({ id: "after", label: "Afterimage (2 Cadence)", dodge: true });
@@ -541,7 +538,7 @@ function canUseOverwatch(actor) {
 }
 export function stock(actor, key) {
   const c = get(actor);
-  if ( key === "momentum" ) return Math.max(0, c.momentum - floorOf(actor));
+  if ( key === "momentum" ) return c.momentum;
   if ( key === "cadence" ) return c.cadence;
   if ( key === "bead" ) return Math.max(0, ...c.beads.map(b => b.points));
   return (key === "rig" ? rigItem(actor) : featureItem(actor, "archon/orders"))?.system.uses?.value ?? 0;
@@ -691,7 +688,7 @@ async function endTurn(combat, was) {
     const moved = path?.key === `${combat.id}:${was.round}:${was.turn}` && closedIn(path.points, enemies);
     const max = poolMax(actor, "momentum");
     const next = t?.hit || moved ? Math.min(max, c.momentum + 1) : has(actor, "berserker/slow-burn") ? c.momentum - 1 : 0;
-    u.momentum = Math.max(next, floorOf(actor), 0);
+    u.momentum = Math.max(next, 0);
   }
   if ( has(actor, "umbra/breathless-wait") ) u.still = actor.statuses.has("hiding") && !t?.attacked;
   if ( has(actor, "nemesis/crossfire") ) u.lastTurn = R.tick(was.round, was.turn);
@@ -705,6 +702,8 @@ async function startTurn(actor) {
   const c = get(actor);
   const u = {};
   if ( c.react || c.snaps ) Object.assign(u, { react: 0, snaps: 0 });
+  // Unbroken: never start a turn in a fight with less than 2
+  if ( (c.momentum < 2) && has(actor, "berserker/unbroken") ) u.momentum = 2;
   if ( c.foe && has(actor, "duelist-of-the-bleeding-place/measured-duel") && (c.cadence < poolMax(actor, "cadence")) ) {
     const foe = await fromUuid(c.foe.uuid);
     if ( (foe?.system.attributes.hp.value ?? 0) > 0 ) u.cadence = c.cadence + 1;
@@ -719,7 +718,7 @@ async function startFight(combat) {
     const u = { ...CLEAR };
     if ( has(actor, "zephyr/the-west-wind") ) u.cadence = poolMax(actor, "cadence");
     const first = combat.turns[0]?.actor?.uuid === actor.uuid;
-    u.momentum = Math.max(floorOf(actor), first && has(actor, "berserker/first-to-blood") ? 1 : 0);
+    u.momentum = first && has(actor, "berserker/first-to-blood") ? 1 : 0;
     await set(actor, u);
     const orders = featureItem(actor, "archon/orders");
     if ( orders?.system.uses?.spent && has(actor, "archon/first-command") ) await spendUse(orders, -1);
@@ -835,6 +834,19 @@ export async function refreshIcons(actor) {
     const update = { img };
     if ( f.feature ) for ( const a of item.system.activities ?? [] ) update[`system.activities.${a.id}.img`] = iconFor(cls, key, a.name);
     await item.update(update);
+  }
+}
+
+/** Characters carry their own copy of each feature. When the handbook's wording changes, bring old copies up to date. */
+const REWORDED = { "berserker/unbroken": "fall below 4 during a fight" };
+export async function refreshText(actor) {
+  for ( const [key, old] of Object.entries(REWORDED) ) {
+    const item = featureItem(actor, key);
+    if ( !item?.system.description?.value?.includes(old) ) continue;
+    const pack = game.packs.get(`${MOD}.classes`);
+    const id = (await pack?.getIndex({ fields: [`flags.${MOD}.feature`] }))?.find(i => i.flags?.[MOD]?.feature === key)?._id;
+    const fresh = id ? await pack.getDocument(id) : null;
+    if ( fresh ) await item.update({ "system.description.value": fresh.system.description.value });
   }
 }
 

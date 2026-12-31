@@ -48,7 +48,20 @@ test("Momentum: builds on a melee hit, adds to damage, lost on an idle turn", as
 test("Momentum: 10 feet closer without backing off counts", () => {
   const d = (a, b) => Math.abs(a.x - b.x), e = [{ x: 0 }]; eq(K.closedIn([{ x: 30 }, { x: 25 }, { x: 20 }], e, d), true); eq(K.closedIn([{ x: 30 }, { x: 25 }], e, d), false); eq(K.closedIn([{ x: 30 }, { x: 35 }, { x: 10 }], e, d), false); eq(K.closedIn(undefined, e, d), false);
 });
-test("Slow Burn loses 1, Unbroken stops at 4", async () => { let a = make("berserker", 15), f = foe(), k = await start(a, f); await K.set(a, { momentum: 5 }); await turn(k, 1, 1); eq(c(a).momentum, 4); a = make("berserker", 20); k = await start(a, f); eq(c(a).momentum, 4); await K.set(a, { momentum: 5 }); await turn(k, 1, 1); eq(c(a).momentum, 4); eq(K.stock(a, "momentum"), 0); });
+test("Slow Burn loses 1", async () => { const a = make("berserker", 15), k = await start(a, foe()); await K.set(a, { momentum: 5 }); await turn(k, 1, 1); eq(c(a).momentum, 4); });
+test("Unbroken: all Momentum can be spent, and each turn in a fight starts with at least 2", async () => {
+  const a = make("berserker", 20, "helldiver", ["SlingBlade"]), f = foe(["PulseArmor"], { hp: 900 }), k = await start(f, a); eq(c(a).momentum, 0); await turn(k, 1, 1); eq(c(a).momentum, 2); eq(K.stock(a, "momentum"), 2);
+  await use(a, "berserker/momentum-moves", "Shoulder Check"); await use(a, "berserker/momentum-moves", "Drag"); eq(c(a).momentum, 0); await turn(k, 2, 0); eq(c(a).momentum, 0); await turn(k, 2, 1); eq(c(a).momentum, 2);
+  await K.set(a, { momentum: 5 }); await turn(k, 3, 0); eq(c(a).momentum, 4); await turn(k, 3, 1); eq(c(a).momentum, 4);
+  await K.set(a, { momentum: 8 }); await swing(a, "SlingBlade", F, f, { picks: { breakthrough: true } }); eq(c(a).momentum, 0);
+  const b = make("berserker", 19); const m = await start(foe(), b); await turn(m, 1, 1); eq(c(b).momentum, 0);
+  const u = all.features.find(x => x.flags[M].feature === "berserker/unbroken"); assert.match(u.system.description.value, /goes up to 2/); assert.doesNotMatch(u.system.description.value, /below 4/);
+});
+test("a Berserker made earlier gets the new Unbroken text, and only when it has the old one", async () => {
+  const a = make("berserker", 20), i = K.featureItem(a, "berserker/unbroken"), fresh = i.system.description.value; let got = null; i.update = async u => { got = u; };
+  game.packs = new Map([[`${M}.classes`, { getIndex: async () => [{ _id: "x", flags: { [M]: { feature: "berserker/unbroken" } } }], getDocument: async () => ({ system: { description: { value: fresh } } }) }]]);
+  await K.refreshText(a); eq(got, null); i.system.description.value = "Your Momentum can't fall below 4 during a fight."; await K.refreshText(a); eq(got["system.description.value"], fresh);
+});
 test("stepping the tracker back doesn't cost Momentum", async () => { const a = make("berserker", 5), f = foe(), k = await start(f, a); await turn(k, 1, 1); await K.set(a, { momentum: 2 }); await turn(k, 1, 0); eq(c(a).momentum, 2); });
 test("First to Blood", async () => { const a = make("berserker", 7), f = foe(); await start(a, f); eq(c(a).momentum, 1); await start(f, a); eq(c(a).momentum, 0); });
 test("Brutal Swing: 19 to 20, one extra die, two at 17", async () => { for ( const [l, d] of [[9, 1], [17, 2]] ) { const a = make("berserker", l, null, ["SlingBlade"]), f = foe(); await start(a, f); const s = await swing(a, "SlingBlade", F, f, { critical: true }); eq(s.attack.criticalSuccess, 19); eq(s.config.rolls[0].options.critical.bonusDice, d); } });
