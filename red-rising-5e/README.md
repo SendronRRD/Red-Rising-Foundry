@@ -1,5 +1,7 @@
 # Red Rising 5e (stage 1 of 6)
 
+Version 0.2.0 adds animations and sounds for razor hits, pulseShields and EMPs. Volume, blood, flashes and the razor sound are under Configure Settings, and each player has their own.
+
 Needs Foundry version 14 (14.367 or newer) and the D&D 5e system 6.1 or newer.
 
 ## Install

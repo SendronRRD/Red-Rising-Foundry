@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Red Rising Effects Preview</title>
+<style>
+:root{--bg:#14161b;--panel:#1d2129;--line:#343a46;--text:#e9e6df;--dim:#a3a7b0;--red:#c5313e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}
+h2{flex:0 0 110px;margin:0;font-size:15px;color:var(--dim)}@media(max-width:600px){h2{flex-basis:100%}}button.on{border-color:#6db7ff;box-shadow:inset 0 0 0 1px #6db7ff}h1{margin:0 0 12px;font-size:20px}
+#stage{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:6px;background:#23262d;touch-action:manipulation}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+button{flex:1 1 150px;min-height:48px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font:600 15px system-ui,sans-serif;cursor:pointer}
+button:hover{border-color:var(--red)}button:focus-visible,input:focus-visible{outline:2px solid #6db7ff;outline-offset:2px}
+button.main{background:var(--red);border-color:var(--red);color:#fff}
+.opts{gap:20px;color:var(--dim)}label{display:inline-flex;align-items:center;gap:8px;min-height:32px;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--red)}input[type=range]{accent-color:var(--red);width:130px}
+</style></head><body><main>
+<h1>Red Rising effects preview</h1>
+<canvas id="stage"></canvas>
+<div class="row" id="buttons">
+<h2>Razor blade</h2><button data-play="blade" data-style="a">Standard</button><button data-play="blade" data-style="a2">Sharper</button></div>
+<div class="row"><h2>Razor whip</h2><button data-play="whip" data-style="a">Standard</button><button data-play="whip" data-style="a2">Sharper</button></div>
+<div class="row"><h2>The rest</h2><button data-play="shield">PulseShield hit</button><button data-play="overheat">Shield overheats</button><button data-play="emp">EMP</button></div>
+<div class="row"><button class="main" data-play="whipshield">Whip into a pulseShield</button><button class="main" data-play="all">Play a whole fight</button></div>
+<div class="row opts"><label>Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="0.6"></label>
+<label><input type="checkbox" id="slow"> Slow motion</label><label><input type="checkbox" id="crit"> Critical</label><label><input type="checkbox" id="blood" checked> Blood</label><label><input type="checkbox" id="calm"> Reduced flashes</label></div>
+</main><script>
+/*CODE*/
+const cv=document.getElementById("stage"),cx=cv.getContext("2d"),$=id=>document.getElementById(id);
+const W=1280,H=720,A={x:330,y:400,r:56},B={x:800,y:330,r:56},C={x:970,y:540,r:32};
+let live=[],shake=0,audio;
+function size(){const d=Math.min(2,devicePixelRatio||1);cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d}addEventListener("resize",size);size();
+function ground(c){c.fillStyle="#2b2e35";c.fillRect(0,0,W,H);for(let i=0;i<13;i++)for(let j=0;j<8;j++){const v=((i*7+j*13)%5)*2;c.fillStyle=`rgb(${43+v},${46+v},${54+v})`;c.fillRect(i*100+1,j*100+1,98,98)}
+c.strokeStyle="rgba(0,0,0,.35)";c.lineWidth=2;for(let i=0;i<=W;i+=100){c.beginPath();c.moveTo(i,0);c.lineTo(i,H);c.stroke()}for(let j=0;j<=H;j+=100){c.beginPath();c.moveTo(0,j);c.lineTo(W,j);c.stroke()}}
+function token(c,t,fill,ring,name){c.save();c.shadowColor="rgba(0,0,0,.6)";c.shadowBlur=14;c.shadowOffsetY=5;c.fillStyle=fill;c.beginPath();c.arc(t.x,t.y,t.r,0,7);c.fill();c.restore();c.strokeStyle=ring;c.lineWidth=5;c.beginPath();c.arc(t.x,t.y,t.r-2,0,7);c.stroke();
+c.fillStyle="rgba(0,0,0,.35)";c.beginPath();c.arc(t.x,t.y-t.r*.18,t.r*.3,0,7);c.fill();c.beginPath();c.ellipse(t.x,t.y+t.r*.5,t.r*.52,t.r*.36,0,Math.PI,0);c.fill();c.fillStyle="#fff";c.font="600 17px system-ui";c.textAlign="center";c.shadowColor="#000";c.shadowBlur=4;c.fillText(name,t.x,t.y+t.r+24);c.shadowBlur=0}
+function scene(c){ground(c);token(c,A,"#a98434","#e6c15c","Gold A");token(c,B,"#8d2f38","#e06a72","Gold B");token(c,C,"#5e6673","#aab4c4","Gray")}
+const style={blade:"a",whip:"a"};function mark(){document.querySelectorAll("[data-style]").forEach(b=>b.classList.toggle("on",style[b.dataset.play]===b.dataset.style))}mark();
+function start(name,wait=0,opt={},seed=(Math.random()*1e9)|0){const rate=$("slow").checked?.25:1;const p={from:A,to:B,seed,critical:$("crit").checked,calm:$("calm").checked,blood:$("blood").checked&&!opt.dry};if(name==="emp")Object.assign(p,{to:{x:870,y:420,r:50},radius:300,targets:[B,C]});
+live.push({name,p,begin:performance.now()+wait/rate,rate});if(+$("vol").value>0&&rate===1){audio??=new(window.AudioContext||webkitAudioContext)();audio.resume();synth(name,audio,audio.destination,{at:audio.currentTime+wait/1000,volume:+$("vol").value,style:style[name]})}if($("crit").checked&&LANDS[name]&&!$("calm").checked)setTimeout(()=>shake=1,(wait+LANDS[name])/rate)}
+function play(n){live=[];if(n==="whipshield"){start("whip",0,{dry:1});start("shield",LANDS.whip)}else if(n==="all"){start("blade");start("whip",1500,{dry:1});start("shield",1500+LANDS.whip);start("whip",2900,{dry:1});start("shield",2900+LANDS.whip);start("overheat",2900+LANDS.whip+150);start("emp",5100)}else start(n)}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-play]");if(b){if(b.dataset.style){style[b.dataset.play]=b.dataset.style;mark()}play(b.dataset.play)}});
+function paint(c,w,h,items,now){const s=w/W;c.setTransform(s,0,0,h/H,0,0);if(shake>.02){c.translate((Math.random()-.5)*16*shake,(Math.random()-.5)*16*shake);shake*=.86}scene(c);for(const f of items){const t=(now-f.begin)*f.rate;if(t<0||t>EFFECTS[f.name].length)continue;c.save();EFFECTS[f.name].draw(c,t,f.p);c.restore()}}
+function loop(now){live=live.filter(f=>(now-f.begin)*f.rate<EFFECTS[f.name].length);paint(cx,cv.width,cv.height,live,now);requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script></body></html>

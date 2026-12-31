@@ -2,6 +2,7 @@
 import { MOD, DAY } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
+import { playEmp } from "./fx.mjs";
 
 export const TIERS = {
   basic: { label: "EMP Grenade", radius: 10 },
@@ -46,6 +47,7 @@ export async function detonate(tier, actors) {
   const list = Array.from(new Map(actors.filter(a => a && S.usable(a)).map(a => [a.uuid, a])).values());
   if ( !list.length ) return ui.notifications.warn("Select or target the tokens caught in the blast first.");
   const rounds = TIERS[tier].rounds ?? S.die(4);
+  playEmp(list, TIERS[tier].radius);
   const lines = [];
   for ( const actor of list ) lines.push(`<p>${await empActor(actor, tier, rounds)}</p>`);
   return ChatMessage.create({ content: `<div class="rr-card"><h4>${TIERS[tier].label}</h4>${lines.join("")}</div>` });

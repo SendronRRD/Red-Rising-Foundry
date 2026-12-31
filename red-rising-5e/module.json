@@ -1,10 +1,10 @@
 {
   "id": "red-rising-5e",
   "title": "Red Rising 5e",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "url": "https://github.com/SendronRRD/Red-Rising-Foundry",
   "manifest": "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main/module.json",
-  "download": "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main/releases/red-rising-5e-0.1.1.zip",
+  "download": "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main/releases/red-rising-5e-0.2.0.zip",
   "description": "Red Rising combat for D&D 5e: razors, pulseShields, damage reduction, Parry and EMPs. Stage 1 of 6.",
   "authors": [
     {
@@ -27,6 +27,7 @@
       }
     ]
   },
+  "socket": true,
   "esmodules": [
     "scripts/main.mjs"
   ],

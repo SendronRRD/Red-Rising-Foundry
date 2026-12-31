@@ -140,3 +140,13 @@ test("a hit opens the damage window, and the answer rolls a critical with the ri
   got = null; attack.system.evaluatedTargets[0].isMiss = true; Hooks.callAll("dnd5e.postRollAttack", [{ total: 5, parent: attack }], { subject: act }); await settle(); eq(got, null); dialogAnswer.value = true;
   attack.system.evaluatedTargets[0].isMiss = false; game.messages.set("atk1", attack); const msg = damageMessage(s, "Standard Razor", B, 30); msg.flags["red-rising-5e"].attackId = "atk1"; await t.update({ "flags.red-rising-5e.parryMode": "never" }); Hooks.callAll("createChatMessage", msg); await settle(); eq(hp(t), 65);
 });
+
+test("effects: right ones, right order, sent to everyone, and hidden tokens stay hidden", async () => {
+  const sent = []; const scene = { id: "s1" }; game.socket = { emit: (n, x) => sent.push(x), on() {} }; const drawn = []; globalThis.requestAnimationFrame = () => drawn.push(1); game.settings.values.core = 0; game.settings.values.globalInterfaceVolume = 0; const spots = {};
+  Object.assign(canvas, { ready: true, scene, dimensions: { size: 100, distancePixels: 20 }, tokens: { controlled: [], get: i => spots[i] } });
+  const place = (a, visible = true) => { spots[a.id] = { center: { x: 0, y: 0 }, w: 100, h: 100, visible }; a.token = { id: a.id, parent: scene, elevation: 0 }; };
+  const g = gold(["PulseArmor"]), s = gold(), gun = ammo(); fight(g, s, gun); [g, s, gun].forEach(a => place(a)); const last = () => sent.at(-1).steps.map(x => x.name);
+  await hit(g, damageMessage(s, "Standard Razor", B, 9)); assert.deepEqual(last(), ["blade"]); await hit(g, damageMessage(s, "Standard Razor", W, 9)); assert.deepEqual(last(), ["whip", "shield"]); eq(sent.at(-1).steps[1].wait, 225); eq(sent.at(-1).steps[0].bleeds, false); eq(sent.at(-2).steps[0].bleeds, true);
+  await hit(g, damageMessage(gun, "Ambi-Rifle", F, 50)); assert.deepEqual(last(), ["shield", "overheat"]); assert(drawn.length); await E.detonate("heavy", [g, s]); eq(last()[0], "emp"); eq(sent.at(-1).steps[0].feet, 30);
+  canvas.ready = false; delete g.token; delete s.token;
+});

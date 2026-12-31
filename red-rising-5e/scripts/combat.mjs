@@ -2,6 +2,7 @@
 import { MOD, ACT } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
+import { playHit } from "./fx.mjs";
 
 const HEALING = () => CONFIG.DND5E.healingTypes;
 
@@ -228,6 +229,13 @@ function onPreApply(actor, amount, updates, options) {
 async function onApplied(actor, amount, options) {
   const rr = options.rr;
   if ( !rr?.before ) return;
+  playHit({
+    attacker: fromUuidSync(rr.hit.source ?? "", { strict: false })?.actor, target: actor,
+    form: rr.hit.form, critical: rr.hit.critical,
+    // Only when it reaches flesh: not a shield, not a hull, not a machine
+    bleeds: (rr.result.hp > 0) && (actor.type !== "vehicle") && (actor.system.details?.type?.value !== "construct"),
+    shieldHit: rr.result.shield > 0, shieldBroke: rr.target.shieldUp && (rr.shieldNow === 0)
+  });
   await woundSeal(actor, rr);
   if ( S.setting("damageCards") ) await damageCard(actor, rr);
 }

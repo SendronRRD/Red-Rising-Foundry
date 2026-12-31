@@ -5,7 +5,7 @@ const OUT = path.resolve("red-rising-5e"), TMP = path.resolve("tmp-packs");
 const text = fs.readFileSync("/home/claude/work/phb.txt", "utf8").replaceAll("&nbsp;", " ").replaceAll("\r", "");
 const MOD = "red-rising-5e";
 // Raise this for every release. Foundry offers an update when the number on GitHub is higher.
-const VERSION = "0.1.1";
+const VERSION = "0.2.0";
 const REPO = "https://github.com/SendronRRD/Red-Rising-Foundry";
 const RAW = "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main";
 const ACT = { blade: "rrBlade000000000", whip: "rrWhip0000000000", fire: "rrFire0000000000", extra: "rrExtraShot00000", spray: "rrSpray000000000" };
@@ -245,7 +245,7 @@ fs.writeFileSync(path.join(OUT, "module.json"), JSON.stringify({
   description: "Red Rising combat for D&D 5e: razors, pulseShields, damage reduction, Parry and EMPs. Stage 1 of 6.",
   authors: [{ name: "Joshua" }], compatibility: { minimum: "14.367", verified: "14" },
   relationships: { systems: [{ id: "dnd5e", type: "system", compatibility: { minimum: "6.1.0", verified: "6.1.2" } }] },
-  esmodules: ["scripts/main.mjs"], styles: ["styles/red-rising.css"],
+  socket: true, esmodules: ["scripts/main.mjs"], styles: ["styles/red-rising.css"],
   packs: [
     { name: "gear", label: "Red Rising: Weapons and Armor", path: "packs/gear", type: "Item", system: "dnd5e", ownership: { PLAYER: "OBSERVER", ASSISTANT: "OWNER" } },
     { name: "test-actors", label: "Red Rising: Test Characters", path: "packs/test-actors", type: "Actor", system: "dnd5e", ownership: { PLAYER: "NONE", ASSISTANT: "OWNER" } }

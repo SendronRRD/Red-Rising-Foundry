@@ -3,6 +3,7 @@ import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
 import { registerCombat, parryDialog } from "./combat.mjs";
 import { registerEmp, detonate, empActor } from "./emp.mjs";
+import { registerFx } from "./fx.mjs";
 import { addTab, addConfig, patchWhip } from "./sheet.mjs";
 
 function settings() {
@@ -32,6 +33,7 @@ Hooks.once("init", () => {
   addTab();
   registerCombat();
   registerEmp();
+  registerFx();
   CONFIG.queries[`${MOD}.parry`] = data => parryDialog(data);
   game.modules.get(MOD).api = { detonate, empActor, rules: R, state: S };
 });

@@ -3,6 +3,7 @@ import { MOD, ACT, PROPS } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
 import { setForm } from "./combat.mjs";
+import { playEmp, playHit } from "./fx.mjs";
 import { empActor, reboot, TIERS } from "./emp.mjs";
 
 const PART = "rrCombat";
@@ -146,12 +147,15 @@ async function onClick(actor, button, event) {
     }
     case "block": return actor.update({ [`flags.${MOD}.parry.blocked`]: !S.actorFlags(actor).parry?.blocked });
     case "shieldUp": return S.setGear(actor, id, { shield: null, shieldOff: null });
-    case "shieldDown": return S.setGear(actor, id, { shield: 0, shieldOff: { ...S.after(actor, S.die(4)), reason: "overheat" } });
+    case "shieldDown":
+      playHit({ target: actor, shieldBroke: true });
+      return S.setGear(actor, id, { shield: 0, shieldOff: { ...S.after(actor, S.die(4)), reason: "overheat" } });
     case "repair": return S.setGear(actor, id, { hull: null });
     case "seal": return S.setGear(actor, id, { sealUsed: S.gearState(actor, id).sealUsed ? null : true });
     case "toggle": return S.toggleGear(actor, item);
     case "reboot": return reboot(actor, id);
     case "emp": {
+      playEmp([actor], TIERS.basic.radius);
       const text = await empActor(actor, "basic", S.die(4));
       return S.say(actor, `<h4>${TIERS.basic.label}</h4><p>${text}</p>`);
     }
