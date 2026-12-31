@@ -1,5 +1,7 @@
 # Red Rising 5e
 
+Version 0.3.1 posts short cards for class moves, moves Parry to a button on the damage card, and fixes speed bonuses.
+
 Version 0.3.0 adds the five classes and their fifteen paths, with Momentum, Cadence, Crossfire, Bead and Orders tracked on the Combat tab.
 
 Version 0.2.0 adds animations and sounds for razor hits, pulseShields and EMPs. Volume, blood, flashes and the razor sound are under Configure Settings, and each player has their own.
@@ -20,7 +22,7 @@ On the setup screen, open Add-on Modules and click Update on Red Rising 5e. Your
 Import Test Gold A and Test Gold B from the "Red Rising: Test Characters" compendium, put them on a scene, and start a fight.
 
 1. Open Test Gold A and find the Combat tab (crossed swords).
-2. Target B and attack with Blade. A window should pop up on a hit. Press Roll Damage. B should be asked to Parry, and the shield should be ignored.
+2. Target B and attack with Blade. A window should pop up on a hit. Press Roll Damage. The damage card should have a Parry button, and the shield should be ignored.
 3. Attack with Whip. The shield should soak it.
 4. Put the PulseFist in A's hand and shoot. The shield should lose twice the damage.
 5. Drop B's shield to 0. It should say how many rounds, then come back by itself.

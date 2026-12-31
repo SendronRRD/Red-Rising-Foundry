@@ -65,10 +65,10 @@ function prepare(actor, editable) {
   const razors = S.razorsOf(actor);
   if ( razors.length ) {
     const block = S.parryBlock(actor);
-    const mode = S.actorFlags(actor).parryMode ?? "ask";
+    const mode = S.parryMode(actor);
     rr.parry = {
       ready: !block, why: block,
-      modes: [["ask", "Ask me"], ["always", "Always"], ["never", "Never"]].map(([value, label]) => ({
+      modes: [["never", "By hand"], ["ask", "Ask me"], ["always", "Always"]].map(([value, label]) => ({
         value, label, selected: value === mode
       }))
     };

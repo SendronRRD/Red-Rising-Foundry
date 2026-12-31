@@ -47,7 +47,7 @@ test("a crit hits the generator: off until the end of their next turn, points ke
   await go(c, 1, 1); eq(d(g).shieldUp, false); await go(c, 2, 0); eq(d(g).shield, 20);
 });
 test("Parry asks, halves the hit, and works once a round", async () => {
-  const g = gold(), s = gold(), c = fight(g, s); log.dialogs = 0; dialogAnswer.value = true;
+  const g = gold(), s = gold(), c = fight(g, s); log.dialogs = 0; dialogAnswer.value = true; await g.update({ "flags.red-rising-5e.parryMode": "ask" });
   await hit(g, damageMessage(s, "Standard Razor", B, 21)); eq(hp(g), 85); eq(log.dialogs, 1);
   await hit(g, damageMessage(s, "Standard Razor", B, 21)); eq(hp(g), 64); eq(log.dialogs, 1);
   await go(c, 2, 0); dialogAnswer.value = false; await hit(g, damageMessage(s, "Standard Razor", B, 10)); eq(hp(g), 54); eq(log.dialogs, 2); eq(S.parryBlock(g), null); dialogAnswer.value = true;

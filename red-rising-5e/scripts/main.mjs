@@ -1,7 +1,7 @@
 import { MOD } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
-import { registerCombat, parryDialog } from "./combat.mjs";
+import { registerCombat, parryDialog, lateParry } from "./combat.mjs";
 import { registerEmp, detonate, empActor, rigEmp } from "./emp.mjs";
 import * as K from "./classes.mjs";
 import { registerFx } from "./fx.mjs";
@@ -37,6 +37,7 @@ Hooks.once("init", () => {
   registerFx();
   CONFIG.queries[`${MOD}.parry`] = data => parryDialog(data);
   CONFIG.queries[`${MOD}.rigEmp`] = data => S.isActive() ? rigEmp(data) : false;
+  CONFIG.queries[`${MOD}.lateParry`] = data => S.isActive() ? lateParry(data) : false;
   CONFIG.queries[`${MOD}.holdLine`] = data => S.isActive() ? K.holdLine(data) : false;
   game.modules.get(MOD).api = { detonate, empActor, rules: R, state: S, classes: K };
 });
@@ -53,7 +54,7 @@ Hooks.on("updateItem", (item, changes, options, userId) => {
 });
 Hooks.on("createActor", (actor, options, userId) => { if ( mine(userId) ) S.syncEffects(actor); });
 Hooks.on("updateActor", (actor, changes, options, userId) => {
-  if ( mine(userId) && (changes.flags?.[MOD]?.gear || changes.flags?.[MOD]?.cls) ) S.syncEffects(actor);
+  if ( mine(userId) && (changes.flags?.[MOD]?.gear || changes.flags?.[MOD]?.cls || changes.system?.attributes?.movement) ) S.syncEffects(actor);
 });
 
 /** Timers. Only one GM's game runs these, so nothing happens twice. */

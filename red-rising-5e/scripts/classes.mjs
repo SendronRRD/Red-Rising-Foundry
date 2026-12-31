@@ -810,6 +810,15 @@ export function wanted(actor, list) {
     const extra = !armor && has(actor, "fever-cloud/fever-cloud") ? " + 1" : "";
     list.set("cls:iron", { name: hide.name, img: hide.img, changes: [change("system.attributes.ac.formulas", `10 + @abilities.dex.mod + @abilities.con.mod${extra}`)] });
   }
+  // dnd5e ignores speed bonuses on someone whose own speed is 0, which is everyone until they have a Color
+  const own = actor._source?.system?.attributes?.movement?.speeds?.walk;
+  const color = actor.system.attributes.movement?.fromSpecies?.walk;
+  if ( (actor.type === "character") && CLASSES.some(k => levelIn(actor, k)) && !(Number(own) || (own && Number.isNaN(Number(own)))) && !color ) {
+    list.set("cls:walk", {
+      name: "Base Speed 30 ft. (no Color yet)", img: "icons/svg/wing.svg",
+      changes: [{ ...change("system.attributes.movement.speeds.walk", 30, "override"), priority: 5 }]
+    });
+  }
   const zephyr = featureItem(actor, "zephyr/cadence");
   if ( zephyr && c.cadence ) list.set("cls:cadence", { name: `Cadence ${c.cadence}`, img: zephyr.img, changes: [change("system.attributes.movement.bonus", c.cadence * 5)] });
 

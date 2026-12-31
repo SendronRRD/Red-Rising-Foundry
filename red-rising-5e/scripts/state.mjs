@@ -98,6 +98,9 @@ export const razorsOf = actor => (actor.itemTypes?.weapon ?? [])
   .filter(i => hasProp(i, "rrRazor") && i.system.equipped);
 export const formOf = item => itemFlags(item).form === "whip" ? "whip" : "blade";
 
+/** Off unless the player picks otherwise. Then a Parry is a button on the damage card. */
+export const parryMode = actor => actorFlags(actor).parryMode ?? "never";
+
 /** Why this actor can't Parry right now, or null if they can. */
 export function parryBlock(actor) {
   const razor = razorsOf(actor).find(i => (i.system.proficiencyMultiplier ?? 0) >= 1);

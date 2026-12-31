@@ -29,7 +29,7 @@ globalThis.game = {
   modules: new Map([["red-rising-5e", {}]]), settings: { register: (m, k, d) => settings[k] = d.default, get: (m, k) => settings[k], values: settings }
 };
 globalThis.canvas = { tokens: { controlled: [] } };
-globalThis.ui = { notifications: { warn: m => log.notes.push(m), info: m => log.notes.push(m) } };
+globalThis.window = { innerWidth: 1920 }; globalThis.ui = { notifications: { warn: m => log.notes.push(m), info: m => log.notes.push(m) } };
 const uuids = new Map(); globalThis.fromUuidSync = u => uuids.get(u) ?? null; globalThis.fromUuid = async u => uuids.get(u);
 export const nextDice = []; globalThis.CONFIG = {
   Dice: { randomUniform: () => nextDice.length ? nextDice.shift() : 0.5 }, queries: {},
