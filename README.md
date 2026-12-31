@@ -1,5 +1,7 @@
 # Red Rising 5e
 
+Version 0.3.2 gives every class feature and move its own icon, and stops tokens from turning when they move.
+
 Version 0.3.1 posts short cards for class moves, moves Parry to a button on the damage card, and fixes speed bonuses.
 
 Version 0.3.0 adds the five classes and their fifteen paths, with Momentum, Cadence, Crossfire, Bead and Orders tracked on the Combat tab.

@@ -60,7 +60,9 @@ button.rr-roll-damage { width: 100%; min-height: 38px; margin-top: 6px; font-siz
 .rr-combat .rr-uses button { width: 20px; min-height: 0; height: 20px; padding: 0; line-height: 1; }
 .rr-combat .rr-spent { opacity: 0.6; }
 .rr-combat .rr-moves { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; margin-top: 10px; }
-.rr-combat .rr-moves button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; width: 100%; height: auto; min-height: 40px; padding: 4px 8px; line-height: 1.25; text-align: left; white-space: normal; }
+.rr-combat .rr-moves button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: auto; min-height: 40px; padding: 4px 8px; line-height: 1.25; text-align: left; white-space: normal; }
+.rr-combat .rr-moves img { flex: 0 0 32px; width: 32px; height: 32px; object-fit: cover; border: none; border-radius: 3px; }
+.rr-combat .rr-moves span { display: flex; flex-direction: column; min-width: 0; }
 .rr-combat .rr-moves em { font-size: 0.8em; font-style: normal; opacity: 0.75; }
 .rr-combat .rr-moves .rr-off { opacity: 0.5; }
 .rr-combat .rr-table { margin-top: 10px; }

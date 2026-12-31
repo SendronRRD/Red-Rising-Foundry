@@ -660,6 +660,7 @@ function onCreateUsage(activity, message) {
   if ( !system ) return;
   system.description = "";
   if ( system.item && activity.name ) system.item.name = activity.name;
+  if ( system.item && activity.img?.startsWith("icons/") ) system.item.img = activity.img;
 }
 
 /** An enemy misses a Zephyr: offer the Snap Back. */

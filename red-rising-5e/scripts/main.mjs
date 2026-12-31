@@ -21,6 +21,8 @@ function settings() {
     "Post a card showing what Parry, the pulseShield, armor and hull stopped. Cards about NPCs go to the GM only.", true);
   add("razorsCrackShells", "Razors deal double damage to starShells",
     "The handbook gives razors double damage to vehicles and hulls. Turn this on if a starShell counts as one.", false);
+  add("noSpin", "Keep tokens from turning when they move",
+    "Tokens slide without spinning to face the way they're going. You can still turn one by hand.", true);
   add("hideSpells", "Hide the Spells tab", "The tab still shows on anyone who has a spell.", true, { requiresReload: true });
   add("parryTimeout", "Seconds to answer a Parry", "If the player doesn't answer in time, they don't Parry.", 30, {
     type: Number, range: { min: 10, max: 120, step: 5 }
@@ -54,7 +56,7 @@ Hooks.on("updateItem", (item, changes, options, userId) => {
 });
 Hooks.on("createActor", (actor, options, userId) => { if ( mine(userId) ) S.syncEffects(actor); });
 Hooks.on("updateActor", (actor, changes, options, userId) => {
-  if ( mine(userId) && (changes.flags?.[MOD]?.gear || changes.flags?.[MOD]?.cls || changes.system?.attributes?.movement) ) S.syncEffects(actor);
+  if ( mine(userId) && (changes.flags?.[MOD]?.gear || changes.flags?.[MOD]?.cls) ) S.syncEffects(actor);
 });
 
 /** Timers. Only one GM's game runs these, so nothing happens twice. */
@@ -63,6 +65,7 @@ Hooks.on("updateCombat", (combat, changes) => { if ( !("round" in changes) && !(
   S.tickAll();
 });
 Hooks.on("deleteCombat", combat => { K.onEnd(combat); S.tickAll(); });
+Hooks.on("preMoveToken", (token, movement) => { if ( S.setting("noSpin") ) movement.autoRotate = false; });
 Hooks.on("moveToken", (token, movement) => K.onMove(token, movement));
 Hooks.on("createActiveEffect", (effect, options, userId) => {
   const actor = effect.parent;
@@ -74,6 +77,9 @@ Hooks.on("updateWorldTime", () => S.tickAll());
 Hooks.once("ready", async () => {
   if ( !S.isActive() ) return;
   K.onReady();
-  for ( const actor of game.actors ) await S.syncEffects(actor);
+  for ( const actor of game.actors ) {
+    await K.refreshIcons(actor).catch(err => console.error(`${MOD} | Could not update icons on ${actor.name}`, err));
+    await S.syncEffects(actor);
+  }
   await S.tickAll();
 });

@@ -31,7 +31,7 @@
     {{#if moves.length}}
     <div class="rr-moves">{{#each moves}}
       <button type="button" class="{{#if off}}rr-off{{/if}}" data-rr="move" data-item="{{ item }}" data-act="{{ act }}" data-tooltip="{{ text }}" {{ disabled (not ../../editable) }}>
-        <strong>{{ name }}</strong><em>{{ takes }}{{#if cost}}, {{ cost }}{{/if}}</em></button>
+        <img src="{{ img }}" alt=""><span><strong>{{ name }}</strong><em>{{ takes }}{{#if cost}}, {{ cost }}{{/if}}</em></span></button>
     {{/each}}</div>
     {{/if}}
     <details class="rr-table"><summary>{{ name }} table</summary>

@@ -2,6 +2,7 @@
 import { MOD, ACT } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
+import { CLASS_ICON, iconFor } from "./icons.mjs";
 
 export const CLASSES = ["berserker", "zephyr", "nemesis", "orion", "archon"];
 
@@ -810,15 +811,6 @@ export function wanted(actor, list) {
     const extra = !armor && has(actor, "fever-cloud/fever-cloud") ? " + 1" : "";
     list.set("cls:iron", { name: hide.name, img: hide.img, changes: [change("system.attributes.ac.formulas", `10 + @abilities.dex.mod + @abilities.con.mod${extra}`)] });
   }
-  // dnd5e ignores speed bonuses on someone whose own speed is 0, which is everyone until they have a Color
-  const own = actor._source?.system?.attributes?.movement?.speeds?.walk;
-  const color = actor.system.attributes.movement?.fromSpecies?.walk;
-  if ( (actor.type === "character") && CLASSES.some(k => levelIn(actor, k)) && !(Number(own) || (own && Number.isNaN(Number(own)))) && !color ) {
-    list.set("cls:walk", {
-      name: "Base Speed 30 ft. (no Color yet)", img: "icons/svg/wing.svg",
-      changes: [{ ...change("system.attributes.movement.speeds.walk", 30, "override"), priority: 5 }]
-    });
-  }
   const zephyr = featureItem(actor, "zephyr/cadence");
   if ( zephyr && c.cadence ) list.set("cls:cadence", { name: `Cadence ${c.cadence}`, img: zephyr.img, changes: [change("system.attributes.movement.bonus", c.cadence * 5)] });
 
@@ -829,6 +821,21 @@ export function wanted(actor, list) {
   if ( immune.size ) list.set("cls:immune", {
     name: "Nothing Stops Them", img: "icons/svg/shield.svg", changes: Array.from(immune).sort().map(x => change("system.traits.ci.value", x))
   });
+}
+
+/** Give characters made before 0.3.2 the new icons. Anything with a picture someone picked stays as it is. */
+export async function refreshIcons(actor) {
+  for ( const item of actor.items ) {
+    const f = S.itemFlags(item);
+    const cls = f.cls ?? (item.type === "subclass" ? item.system.classIdentifier : null);
+    if ( !CLASS_ICON[cls] || (item.img !== CLASS_ICON[cls]) ) continue;
+    const key = f.feature ?? `path/${item.system.identifier}`;
+    const img = iconFor(cls, key);
+    if ( !img ) continue;
+    const update = { img };
+    if ( f.feature ) for ( const a of item.system.activities ?? [] ) update[`system.activities.${a.id}.img`] = iconFor(cls, key, a.name);
+    await item.update(update);
+  }
 }
 
 /* ---------------------------------------------- */
@@ -879,7 +886,7 @@ export function prepare(actor) {
         const [key, n] = Object.entries(cost)[0] ?? [];
         const own = (a.consumption?.targets?.length ?? 0) && (Number(u?.max) > 0);
         box.moves.push({
-          item: item.id, act: a.id, name: a.name, text: a.description?.chatFlavor ?? "", takes: TAKES[a.activation?.type] ?? "",
+          item: item.id, act: a.id, name: a.name, img: iconFor(id, S.itemFlags(item).feature, a.name) ?? item.img, text: a.description?.chatFlavor ?? "", takes: TAKES[a.activation?.type] ?? "",
           cost: n ? `${n} ${key === "rig" ? "Rig" : key === "orders" ? "Order" : need[key]}` : "",
           off: (key && (stock(actor, key) < n)) || (own && (u.value <= 0))
         });

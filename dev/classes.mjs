@@ -1,3 +1,4 @@
+import { CLASS_ICON as IMG, ICONS, iconFor } from "../red-rising-5e/scripts/icons.mjs";
 // Turns Chapter 3 of the handbook into class, path and feature items.
 export function buildClasses({ text, id, slug, stats, MOD, activity, save, part }) {
   const all = text.split("\n");
@@ -121,7 +122,7 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
       const _id = id(`act:${key}:${a.name}`);
       const calc = spec.smart ? { calculation: "", formula: "8 + @prof + max(@abilities.int.mod, @abilities.dex.mod)" } : { calculation: DC[cls], formula: "" };
       const base = {
-        sort: i, activation: { type: a.takes, value: a.takes === "special" ? null : 1, condition: "", override: false },
+        sort: i, img: iconFor(cls, key, a.name), activation: { type: a.takes, value: a.takes === "special" ? null : 1, condition: "", override: false },
         description: { chatFlavor: a.text, value: "" },
         flags: { [MOD]: { cost: a.cost ?? null, gain: a.gain ?? null, do: a.do ?? null } }
       };
@@ -138,7 +139,7 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
   const item = (name, type, img, uid, system, flags) => ({ _id: id(uid), _key: `!items!${id(uid)}`, name, type, img, effects: [], folder: null, sort: 0, ownership: { default: 0 }, flags: { [MOD]: flags }, _stats: stats, system: { source: { custom: "Red Rising Player's Handbook", rules: "2014" }, ...system } });
   function feature(name, body, cls, owner, level, isPath, img) {
     const key = `${owner}/${slug(name)}`, spec = F[key] ?? {}; if ( F[key] ) used.add(key);
-    return item(name, "feat", img, `feat:${key}`, {
+    return item(name, "feat", iconFor(cls, key) ?? (() => { throw new Error(`No icon: ${key}`); })(), `feat:${key}`, {
       description: { value: html(body), chat: "" }, identifier: `${owner}-${slug(name)}`, type: { value: "class", subtype: "" },
       requirements: `${isPath ? isPath : cls[0].toUpperCase() + cls.slice(1)} ${level}`, prerequisites: { level, items: [], repeatable: false }, properties: [],
       uses: { max: spec.uses?.max ?? "", spent: 0, recovery: spec.uses ? [{ period: spec.uses.period, type: "recoverAll" }] : [] }, activities: makeActs(key, cls, spec)
@@ -147,7 +148,6 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
   const adv = (_id, type, o) => ({ _id, type, configuration: {}, value: {}, hint: "", flags: {}, name: "", ...o });
   const SKILL = { Acrobatics: "acr", "Animal Handling": "ani", Athletics: "ath", Deception: "dec", History: "his", Insight: "ins", Intimidation: "itm", Investigation: "inv", Medicine: "med", Perception: "prc", Performance: "prf", Persuasion: "per", "Sleight of Hand": "slt", Stealth: "ste", Survival: "sur" };
   const ABIL = { Strength: "str", Dexterity: "dex", Constitution: "con", Intelligence: "int", Wisdom: "wis", Charisma: "cha" };
-  const IMG = { berserker: "icons/weapons/axes/axe-double-engraved-black.webp", zephyr: "icons/weapons/swords/sword-katana.webp", nemesis: "icons/equipment/head/hood-purple-mask.webp", orion: "icons/weapons/guns/gun-purple.webp", archon: "icons/equipment/head/crown-thorns-gold.webp" };
   const SCALE = { berserker: { Momentum: "momentum" }, zephyr: { Cadence: "cadence", "Cadence AC": "cadence-ac", "Rhythm Strike": "rhythm-strike" }, nemesis: { Crossfire: "crossfire", "Rig Charges": "rig-charges" }, orion: { "Bead Maximum": "bead", "Special Rounds": "special-rounds" }, archon: { "Allies per Order": "allies" } };
   const grant = (uid, level, docs, name) => adv(id(uid), "ItemGrant", { level, name, configuration: { items: docs.map(d => ({ uuid: `Compendium.${MOD}.classes.Item.${d._id}`, optional: false, sort: 0 })), optional: false, spell: null, sorting: "m" } });
   const scale = (uid, name, identifier, steps) => { const dice = Object.values(steps).some(v => /d/.test(v)); const s = {}; for ( const [l, v] of Object.entries(steps) ) s[l] = dice ? { number: +v.split("d")[0], faces: +v.split("d")[1], modifiers: [] } : { value: +String(v).replace("+", "") }; return adv(id(uid), "ScaleValue", { name, configuration: { identifier, type: dice ? "dice" : "number", distance: { units: "" }, scale: s } }); };
@@ -201,7 +201,7 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
       if ( Object.keys(lv).join() !== "3,6,10,14" ) throw new Error(`${path}: ${Object.keys(lv)}`);
       for ( const [l, docs] of Object.entries(lv) ) padv.push(grant(`${pk}:grant:${l}`, +l, docs, "Path Features"));
       if ( pk === "sapper" ) padv.push(scale("sapper:scale", "Rig Charges", "rig-charges", { 3: "3", 5: "4", 9: "5" }));
-      paths.push(item(path, "subclass", IMG[cls], `path:${pk}`, { description: { value: html(pi), chat: "" }, identifier: pk, classIdentifier: cls, advancement: wrap(padv), spellcasting: { progression: "none", ability: "", preparation: { formula: "" } } }, {}));
+      paths.push(item(path, "subclass", ICONS[cls][`path/${pk}`], `path:${pk}`, { description: { value: html(pi), chat: "" }, identifier: pk, classIdentifier: cls, advancement: wrap(padv), spellcasting: { progression: "none", ability: "", preparation: { formula: "" } } }, {}));
     }
   }
   const lost = Object.keys(F).filter(k => !used.has(k)); if ( lost.length ) throw new Error(`Unused: ${lost}`);
