@@ -10,6 +10,7 @@ const GROUPS = {
     "berserker/momentum": "environment/people/charge",
     "berserker/iron-hide": "magic/defensive/armor-stone-skin",
     "berserker/headlong": "skills/movement/feet-bladed-boots-fire",
+    "berserker/all-in": "skills/melee/blood-slash-foam-red",
     "berserker/pain-is-a-teacher": "skills/wounds/injury-pain-body-orange",
     "berserker/momentum-moves": "skills/movement/arrows-up-trio-red",
     "berserker/momentum-moves:Break Loose": "magic/fire/flame-burning-chain",

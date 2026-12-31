@@ -34,7 +34,7 @@ export function get(actor) {
     momentum: c.momentum ?? 0, cadence: c.cadence ?? 0, form: c.form ?? null, streak: c.streak ?? 0,
     prime: c.prime ?? null, beads: c.beads ?? [], carry: c.carry ?? 0, foe: c.foe ?? null, still: !!c.still,
     armed: c.armed ?? {}, react: c.react ?? 0, snaps: c.snaps ?? 0, downs: c.downs ?? 0, foeRound: c.foeRound ?? null,
-    lastTurn: c.lastTurn ?? null, dose: c.dose ?? null, chant: c.chant ?? null, standard: c.standard ?? null, ask: c.ask !== false
+    lastTurn: c.lastTurn ?? null, dose: c.dose ?? null, chant: c.chant ?? null, standard: c.standard ?? null, allIn: c.allIn ?? null, ask: c.ask !== false
   };
 }
 export const keys = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [`flags.${MOD}.cls.${k}`, v]));
@@ -56,6 +56,9 @@ export function isMyTurn(actor) {
   return !c || (c.turns[c.turn ?? 0]?.actor?.uuid === actor.uuid);
 }
 
+
+/** All In lasts until the start of the Berserker's next turn. */
+export const isAllIn = actor => { const a = get(actor).allIn; return !!a && !R.timerDone(a.until, S.clock()); };
 
 const riposte = actor => has(actor, "zephyr/riposte");
 export function canReact(actor, snap = false) {
@@ -150,6 +153,8 @@ export function onPreAttack(config, targets) {
   if ( c.foe && target && (c.foe.uuid !== target.uuid) && isMyTurn(actor) && has(actor, "duelist-of-the-bleeding-place/declare") ) {
     options.disadvantage = true;
   }
+  if ( (kind === "melee") && isAllIn(actor) && (c.allIn.turn === turnKey(actor)) ) options.advantage = true;
+  if ( target && isAllIn(target) ) options.advantage = true;
   for ( const t of targets ?? [] ) {
     const them = resolve(t);
     if ( !them || (t.ac === null) ) continue;
@@ -253,6 +258,9 @@ export function plan(activity, { target = null, critical = false, facts = null, 
   }
 
   /* ---- Berserker ---- */
+  if ( form && momentum && has(actor, "helldiver/bore-through") ) {
+    if ( line("unparried", "Bore Through: spend 1 Momentum so it can't be Parried", { on: false }) ) { momentum--; out.hit.noParry = true; }
+  }
   if ( (kind === "melee") && has(actor, "berserker/momentum") ) {
     turn.hit = true;
     if ( momentum ) line("momentum", "Momentum", { flat: momentum });
@@ -382,6 +390,28 @@ export function addToRoll(config, p, data) {
       critical: { bonusDice: 0, bonusDamage: "", ...(r.single ? { multiplier: 1 } : {}) }
     }
   });
+}
+
+/** The melee weapon Spin the Drill swings, and its dice. A razor uses whichever form it's in. */
+export function drillWeapon(actor) {
+  const list = (actor.itemTypes?.weapon ?? []).filter(i => i.system.equipped && !S.itemFlags(i).gun && !S.isDown(actor, i)).map(item => {
+    const whip = S.hasProp(item, "rrRazor") && (S.formOf(item) === "whip");
+    const attack = whip ? item.system.activities.get(ACT.whip) : (item.system.activities.get(ACT.blade) ?? [...item.system.activities].find(a => a.type === "attack"));
+    const part = whip ? attack?.damage.parts[0] : item.system.damage?.base;
+    if ( !attack || (kindOf(attack) !== "melee") || !part ) return null;
+    const dice = part.custom?.enabled ? part.custom.formula : part.number ? `${part.number}d${part.denomination}` : null;
+    return dice ? { item, attack, dice, type: Array.from(part.types ?? [])[0] ?? "slashing", worth: (part.number ?? 1) * ((part.denomination ?? 1) + 1) } : null;
+  }).filter(Boolean);
+  return list.sort((a, b) => b.worth - a.worth)[0] ?? null;
+}
+
+/** Put the weapon's dice into the charge's damage roll. Returns what a damaged enemy is worth to the Berserker. */
+export function rollDrill(config, weapon) {
+  const actor = config.subject.actor;
+  const base = config.rolls?.[0] ?? { data: {}, options: {} };
+  const m = mod(actor, "str");
+  config.rolls = [{ ...base, parts: [weapon.dice, ...(m ? [String(m)] : [])], options: { ...base.options, type: weapon.type, types: [weapon.type] } }];
+  return { state: S.combatOf(actor) ? { turn: { ...turnOf(actor), hit: true } } : {}, spend: [] };
 }
 
 /** Save what a hit changed about the attacker. */
@@ -566,6 +596,18 @@ export function onPreUse(activity) {
     ui.notifications.warn(`${activity.name} needs at least 1 Bead point.`);
     return false;
   }
+  if ( f.do === "allIn" ) {
+    const why = !S.combatOf(actor) ? "All In needs a fight. Start the combat tracker first."
+      : !isMyTurn(actor) ? "You can only go All In on your own turn."
+      : turnOf(actor).attacked ? "All In has to come before your first attack." : null;
+    if ( why ) { ui.notifications.warn(why); return false; }
+  }
+  if ( f.do === "drill" ) {
+    const why = !drillWeapon(actor) ? "Equip a melee weapon to Spin the Drill."
+      : !isMyTurn(actor) ? "You can only Spin the Drill on your own turn."
+      : turnOf(actor).once.includes("drill") ? "You already used Spin the Drill this turn." : null;
+    if ( why ) { ui.notifications.warn(why); return false; }
+  }
   if ( (activity.activation?.type === "reaction") && !canReact(actor) ) {
     ui.notifications.warn(`${actor.name} already used a reaction this round.`);
     return false;
@@ -598,6 +640,8 @@ export async function onPostUse(activity) {
 
   switch ( f.do ) {
     case "dose": u.dose = S.after(actor, 10); break;
+    case "allIn": u.allIn = { turn: turnKey(actor), until: S.after(actor, 1) }; break;
+    case "drill": if ( S.combatOf(actor) ) { const t = turnOf(actor); u.turn = { ...t, once: [...t.once, "drill"] }; } break;
     case "lash": u["armed.lash"] = true; break;
     case "flurry": u["armed.flurry"] = 2; break;
     case "seam": u["armed.seam"] = true; break;
@@ -702,6 +746,7 @@ async function startTurn(actor) {
   const c = get(actor);
   const u = {};
   if ( c.react || c.snaps ) Object.assign(u, { react: 0, snaps: 0 });
+  if ( c.allIn ) u.allIn = null;
   // Unbroken: never start a turn in a fight with less than 2
   if ( (c.momentum < 2) && has(actor, "berserker/unbroken") ) u.momentum = 2;
   if ( c.foe && has(actor, "duelist-of-the-bleeding-place/measured-duel") && (c.cadence < poolMax(actor, "cadence")) ) {
@@ -728,7 +773,7 @@ async function startFight(combat) {
 /** Points don't outlast a fight. */
 const CLEAR = {
   momentum: 0, cadence: 0, form: null, streak: 0, prime: null, beads: [], carry: 0, foe: null, still: false, react: 0, snaps: 0,
-  foeRound: null, lastTurn: null, "armed.lash": false, "armed.flurry": 0, "armed.seam": false, "armed.snap": false,
+  foeRound: null, lastTurn: null, allIn: null, "armed.lash": false, "armed.flurry": 0, "armed.seam": false, "armed.snap": false,
   "armed.heartshot": false, "armed.breath": false
 };
 
@@ -837,17 +882,66 @@ export async function refreshIcons(actor) {
   }
 }
 
-/** Characters carry their own copy of each feature. When the handbook's wording changes, bring old copies up to date. */
-const REWORDED = { "berserker/unbroken": "fall below 4 during a fight" };
-export async function refreshText(actor) {
-  for ( const [key, old] of Object.entries(REWORDED) ) {
-    const item = featureItem(actor, key);
-    if ( !item?.system.description?.value?.includes(old) ) continue;
-    const pack = game.packs.get(`${MOD}.classes`);
-    const id = (await pack?.getIndex({ fields: [`flags.${MOD}.feature`] }))?.find(i => i.flags?.[MOD]?.feature === key)?._id;
-    const fresh = id ? await pack.getDocument(id) : null;
-    if ( fresh ) await item.update({ "system.description.value": fresh.system.description.value });
+/**
+ * Characters carry their own copies of their class, path and features. When the handbook changes, bring those copies
+ * up to date: new wording, new or changed moves, the level table, and any feature that was added at a level they have.
+ */
+export async function syncWithBook(actor) {
+  const owned = actor.items.filter(i => S.itemFlags(i).feature || S.itemFlags(i).table || ((i.type === "subclass") && CLASSES.includes(i.system.classIdentifier)));
+  if ( !owned.length ) return;
+  const book = Array.from(await game.packs.get(`${MOD}.classes`)?.getDocuments() ?? []);
+  const news = [];
+
+  for ( const item of owned ) {
+    const f = S.itemFlags(item);
+    if ( !f.feature ) continue;
+    const fresh = book.find(b => S.itemFlags(b).feature === f.feature);
+    if ( !fresh ) continue;
+    const rev = S.itemFlags(fresh).rev;
+    const same = f.rev ? (f.rev === rev) : (item.system.description.value === fresh.system.description.value);
+    if ( same ) continue;
+    const data = fresh.toObject();
+    const gone = Array.from(item.system.activities ?? [], a => a.id).filter(id => !(id in data.system.activities));
+    await item.update({
+      "system.description.value": data.system.description.value, "system.activities": data.system.activities,
+      "system.uses.max": data.system.uses.max, "system.uses.recovery": data.system.uses.recovery, [`flags.${MOD}.rev`]: rev
+    });
+    for ( const id of gone ) await item.deleteActivity?.(id);
+    news.push(item.name);
   }
+
+  for ( const item of owned ) {
+    if ( S.itemFlags(item).feature ) continue;
+    const fresh = book.find(b => (b.type === item.type) && (b.system.identifier === item.system.identifier));
+    if ( !fresh ) continue;
+    const level = levelIn(actor, item.type === "class" ? item.system.identifier : item.system.classIdentifier);
+    const data = fresh.toObject();
+    const table = data.flags?.[MOD]?.table;
+    if ( table && (JSON.stringify(table) !== JSON.stringify(S.itemFlags(item).table)) ) await item.update({ [`flags.${MOD}.table`]: table });
+    for ( const grant of Object.values(data.system.advancement).filter(a => a.type === "ItemGrant") ) {
+      const mine = item.system.advancement.get(grant._id);
+      if ( !mine ) continue;
+      const had = new Set(mine.configuration.items.map(i => i.uuid));
+      const added = grant.configuration.items.filter(i => !had.has(i.uuid));
+      if ( !added.length ) continue;
+      // Remembering the new grant is what keeps a feature somebody deletes on purpose from coming back
+      const update = { configuration: { items: grant.configuration.items } };
+      const make = [];
+      if ( grant.level <= level ) for ( const { uuid } of added ) {
+        const doc = book.find(b => uuid.endsWith(`.${b.id}`));
+        if ( !doc || has(actor, S.itemFlags(doc).feature) ) continue;
+        const copy = await mine.createItemData(uuid);
+        if ( copy ) make.push({ copy, uuid });
+      }
+      if ( make.length ) {
+        await actor.createEmbeddedDocuments("Item", make.map(m => m.copy), { keepId: true });
+        update.value = { added: Object.fromEntries(make.map(m => [m.copy._id, m.uuid])) };
+        news.push(...make.map(m => `${m.copy.name} (new)`));
+      }
+      await item.update({ [`system.advancement.${grant._id}`]: update });
+    }
+  }
+  if ( news.length ) await S.say(actor, `<strong>${S.esc(actor.name)}</strong> now matches the handbook: ${news.map(S.esc).join(", ")}.`);
 }
 
 /* ---------------------------------------------- */
@@ -871,6 +965,7 @@ export function prepare(actor) {
     if ( id === "berserker" ) {
       pool("momentum", "Momentum", c.momentum, c.momentum ? `+${c.momentum} melee damage` : "Hit in melee or close in to build it");
       if ( c.dose ) box.facts.push(["Dose", R.timerText(c.dose, S.clock())]);
+      if ( isAllIn(actor) ) box.facts.push(["All In", "attacks against you have advantage, and you can't Parry"]);
       if ( c.downs ) box.facts.push(["Won't Stay Down", `next save is DC ${10 + (c.downs * 10)}`]);
     }
     if ( id === "zephyr" ) {

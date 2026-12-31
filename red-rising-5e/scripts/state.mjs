@@ -111,6 +111,7 @@ export function parryBlock(actor) {
   }
   const p = actorFlags(actor).parry ?? {};
   if ( p.blocked ) return "Blocked";
+  if ( K.isAllIn(actor) ) return "Went All In";
   if ( flyingOnBoots(actor) ) return "Flying on gravBoots";
   const combat = combatOf(actor);
   if ( combat && (p.combat === combat.id) && (p.round === combat.round) ) return "Used this round";

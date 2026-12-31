@@ -139,7 +139,11 @@ function onPreDamage(config, dialog, message) {
     message.data ??= {};
     foundry.utils.setProperty(message, `data.flags.${MOD}.extra`, p.hit);
   }
-  const hit = hitFrom(activity, config.ammunition, !!config.isCritical);
+  // Spin the Drill hits with whatever melee weapon is in hand. It's a save, so nobody can Parry it.
+  const drill = (S.itemFlags(activity).do === "drill") && activity.actor ? K.drillWeapon(activity.actor) : null;
+  if ( drill ) waiting.set(activity.uuid ?? activity.id, K.rollDrill(config, drill));
+  const hit = hitFrom(drill?.attack ?? activity, config.ammunition, !!config.isCritical);
+  if ( drill ) Object.assign(hit, { attack: false, noParry: true });
   hit.kind = hit.attack ? K.kindOf(activity, config.attackMode) : null;
   Object.assign(hit, message.data?.flags?.[MOD]?.extra ?? {});
   const linked = !!message.data?.flags?.[MOD]?.attackId;

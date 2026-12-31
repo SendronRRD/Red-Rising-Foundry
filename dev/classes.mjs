@@ -1,5 +1,7 @@
 import { CLASS_ICON as IMG, ICONS, iconFor } from "../red-rising-5e/scripts/icons.mjs";
+import { createHash } from "node:crypto";
 // Turns Chapter 3 of the handbook into class, path and feature items.
+const hash = o => createHash("sha256").update(JSON.stringify(o)).digest("hex").slice(0, 12);
 export function buildClasses({ text, id, slug, stats, MOD, activity, save, part }) {
   const all = text.split("\n");
   const from = all.indexOf("# Chapter 3: Classes"), to = all.indexOf("# Chapter 4: Backgrounds");
@@ -41,6 +43,8 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
   ];
   const once = uses("1", "sr"), RIG = { rig: 1 };
   const F = {
+    "berserker/all-in": { acts: [A("Go All In", "special", "Before your first attack this turn. You have advantage on your melee attacks this turn. Until the start of your next turn, attacks against you have advantage and you can't Parry.", { do: "allIn" })] },
+    "helldiver/spin-the-drill": { acts: [A("Spin the Drill", "special", "Replaces one attack of your Attack action. Charge up to 30 feet in a straight line through your enemies without provoking. Each enemy in your path takes your weapon's dice + Strength, or half on a success.", { cost: { momentum: 1 }, save: ["dex"], onSave: "half", damage: [[1, 8, "slashing", "@abilities.str.mod"]], do: "drill" })] },
     "berserker/momentum-moves": { acts: [
       A("Break Loose", "special", "End one grapple or restraint on yourself, or stand up without spending movement.", { cost: { momentum: 1 } }),
       A("Drag", "bonus", "One enemy within 5 feet makes a Strength save or is grappled by you. Hauling it doesn't slow you this turn.", { cost: { momentum: 1 }, save: ["str"] }),
@@ -139,11 +143,14 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
   const item = (name, type, img, uid, system, flags) => ({ _id: id(uid), _key: `!items!${id(uid)}`, name, type, img, effects: [], folder: null, sort: 0, ownership: { default: 0 }, flags: { [MOD]: flags }, _stats: stats, system: { source: { custom: "Red Rising Player's Handbook", rules: "2014" }, ...system } });
   function feature(name, body, cls, owner, level, isPath, img) {
     const key = `${owner}/${slug(name)}`, spec = F[key] ?? {}; if ( F[key] ) used.add(key);
-    return item(name, "feat", iconFor(cls, key) ?? (() => { throw new Error(`No icon: ${key}`); })(), `feat:${key}`, {
+    const made = item(name, "feat", iconFor(cls, key) ?? (() => { throw new Error(`No icon: ${key}`); })(), `feat:${key}`, {
       description: { value: html(body), chat: "" }, identifier: `${owner}-${slug(name)}`, type: { value: "class", subtype: "" },
       requirements: `${isPath ? isPath : cls[0].toUpperCase() + cls.slice(1)} ${level}`, prerequisites: { level, items: [], repeatable: false }, properties: [],
       uses: { max: spec.uses?.max ?? "", spent: 0, recovery: spec.uses ? [{ period: spec.uses.period, type: "recoverAll" }] : [] }, activities: makeActs(key, cls, spec)
     }, { feature: key, cls, ...(spec.grants ? { grants: spec.grants.map(([k, value, type = "add"]) => ({ key: k, value: String(value), type })) } : {}) });
+    // Changes whenever the feature does, so characters with an older copy can be brought up to date
+    made.flags[MOD].rev = hash([made.system.description, made.system.activities, made.system.uses.max]);
+    return made;
   }
   const adv = (_id, type, o) => ({ _id, type, configuration: {}, value: {}, hint: "", flags: {}, name: "", ...o });
   const SKILL = { Acrobatics: "acr", "Animal Handling": "ani", Athletics: "ath", Deception: "dec", History: "his", Insight: "ins", Intimidation: "itm", Investigation: "inv", Medicine: "med", Perception: "prc", Performance: "prf", Persuasion: "per", "Sleight of Hand": "slt", Stealth: "ste", Survival: "sur" };

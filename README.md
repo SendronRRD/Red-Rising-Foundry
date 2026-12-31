@@ -1,5 +1,7 @@
 # Red Rising 5e
 
+Version 0.3.4 adds the Berserker's All In and the Helldiver's new Bore Through and Spin the Drill, and brings existing characters up to date when the world opens.
+
 Version 0.3.3 updates the Berserker's Unbroken to the handbook's new wording.
 
 Version 0.3.2 gives every class feature and move its own icon, and stops tokens from turning when they move.

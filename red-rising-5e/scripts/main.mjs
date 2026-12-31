@@ -79,7 +79,7 @@ Hooks.once("ready", async () => {
   K.onReady();
   for ( const actor of game.actors ) {
     await K.refreshIcons(actor).catch(err => console.error(`${MOD} | Could not update icons on ${actor.name}`, err));
-    await K.refreshText(actor).catch(err => console.error(`${MOD} | Could not update feature text on ${actor.name}`, err));
+    await K.syncWithBook(actor).catch(err => console.error(`${MOD} | Could not match the handbook on ${actor.name}`, err));
     await S.syncEffects(actor);
   }
   await S.tickAll();
