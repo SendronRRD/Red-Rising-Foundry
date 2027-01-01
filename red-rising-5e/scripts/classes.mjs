@@ -3,6 +3,7 @@ import { MOD, ACT } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
 import * as A from "./aspera.mjs";
+import * as C from "./colors.mjs";
 import { CLASS_ICON, iconFor } from "./icons.mjs";
 
 export const CLASSES = ["berserker", "zephyr", "nemesis", "orion", "archon"];
@@ -175,6 +176,7 @@ export async function afterAttack(activity, facts, target) {
   if ( !facts ) return;
   if ( facts.aspera ) await A.set(actor, { now: null });
   await A.clearHelp(actor);
+  await C.clearBoost(actor);
   if ( !CLASSES.some(k => levelIn(actor, k)) ) return;
   const c = get(actor);
   const updates = {};
@@ -499,6 +501,7 @@ export async function afterHit(actor, rr) {
         rr.notes.push(`<strong>Won't Stay Down.</strong> They make the DC ${dc} save and stand at 1 hit point`);
       } else rr.notes.push(`Won't Stay Down fails against DC ${dc}`);
     }
+    if ( (hp() <= 0) && await C.unbroken(actor, { before, lost: rr.result.hp }) ) rr.notes.push("<strong>Unbroken.</strong> They drop to 1 hit point instead. Once per long rest");
     if ( (hp() <= 0) && has(actor, "fever-cloud/fever-dream") && get(actor).dose ) rr.notes.push("<strong>Fever Dream.</strong> They keep fighting until the end of their next turn");
   }
   const banner = featureItem(actor, "archon/the-banner-stands");
@@ -621,6 +624,7 @@ export function onPreUse(activity) {
     ui.notifications.warn(`${actor.name} already used a reaction this round.`);
     return false;
   }
+  return C.preUse(activity, target);
 }
 
 export async function onPostUse(activity) {
@@ -691,6 +695,7 @@ export async function onPostUse(activity) {
     const dc = 8 + prof(actor) + (has(actor, "sapper/field-kit") ? Math.max(mod(actor, "int"), mod(actor, "dex")) : mod(actor, "dex"));
     await askGM("rigEmp", { target: target.uuid, dc });
   }
+  await C.postUse(activity, target);
 }
 
 /** Ask the GM's game to change something this player doesn't own. */
@@ -908,9 +913,10 @@ export async function refreshIcons(actor) {
  * up to date: new wording, new or changed moves, the level table, and any feature that was added at a level they have.
  */
 export async function syncWithBook(actor) {
-  const owned = actor.items.filter(i => S.itemFlags(i).feature || S.itemFlags(i).table || ((i.type === "subclass") && CLASSES.includes(i.system.classIdentifier)));
+  const owned = actor.items.filter(i => S.itemFlags(i).feature || S.itemFlags(i).table || S.itemFlags(i).color || ((i.type === "subclass") && CLASSES.includes(i.system.classIdentifier)));
   if ( !owned.length ) return;
-  const book = Array.from(await game.packs.get(`${MOD}.classes`)?.getDocuments() ?? []);
+  const book = [];
+  for ( const name of ["classes", "colors"] ) book.push(...(await game.packs.get(`${MOD}.${name}`)?.getDocuments() ?? []));
   const news = [];
 
   for ( const item of owned ) {
@@ -937,6 +943,13 @@ export async function syncWithBook(actor) {
     if ( !fresh ) continue;
     const level = levelIn(actor, item.type === "class" ? item.system.identifier : item.system.classIdentifier);
     const data = fresh.toObject();
+    if ( S.itemFlags(item).color && (S.itemFlags(item).rev !== data.flags[MOD].rev) ) {
+      await item.update({
+        "system.description.value": data.system.description.value, "system.movement": data.system.movement, "system.senses": data.system.senses,
+        [`flags.${MOD}.rev`]: data.flags[MOD].rev
+      });
+      news.push(item.name);
+    }
     for ( const key of ["table", "aspera"] ) {
       const now = data.flags?.[MOD]?.[key];
       if ( now && (JSON.stringify(now) !== JSON.stringify(S.itemFlags(item)[key])) ) await item.update({ [`flags.${MOD}.${key}`]: now });
@@ -986,6 +999,22 @@ export function canPay(activity) {
 
 const TAKES = { bonus: "Bonus action", action: "Action", reaction: "Reaction", special: "No action" };
 
+/** The limited uses and buttons of everything that belongs to a class or Color. */
+function fill(actor, box) {
+  const kit = has(actor, "sapper/field-kit"); // Field Kit takes the place of Rig, so its charges don't stack
+  for ( const item of actor.items.filter(i => S.itemFlags(i).cls === box.id) ) {
+    if ( kit && (S.itemFlags(item).feature === "nemesis/rig") ) continue;
+    const u = item.system.uses;
+    if ( Number(u?.max) ) box.uses.push({ id: item.id, name: item.name, value: u.value, max: Number(u.max), empty: u.value <= 0 });
+    for ( const a of item.system.activities ?? [] ) {
+      box.moves.push({
+        item: item.id, act: a.id, name: a.name, img: iconFor(box.id, S.itemFlags(item).feature, a.name) ?? item.img, text: a.description?.chatFlavor ?? "", takes: TAKES[a.activation?.type] ?? "",
+        cost: priceText(a), off: !canPay(a)
+      });
+    }
+  }
+}
+
 export function prepare(actor) {
   const c = get(actor);
   const boxes = [];
@@ -1019,21 +1048,18 @@ export function prepare(actor) {
     }
     if ( c.foe && ((id === "zephyr") || (id === "nemesis")) ) box.facts.push([id === "zephyr" ? "Opponent" : "Marked", c.foe.name]);
 
-    const kit = has(actor, "sapper/field-kit"); // Field Kit takes the place of Rig, so its charges don't stack
-    for ( const item of actor.items.filter(i => S.itemFlags(i).cls === id) ) {
-      if ( kit && (S.itemFlags(item).feature === "nemesis/rig") ) continue;
-      const u = item.system.uses;
-      if ( Number(u?.max) ) box.uses.push({ id: item.id, name: item.name, value: u.value, max: Number(u.max), empty: u.value <= 0 });
-      for ( const a of item.system.activities ?? [] ) {
-        box.moves.push({
-          item: item.id, act: a.id, name: a.name, img: iconFor(id, S.itemFlags(item).feature, a.name) ?? item.img, text: a.description?.chatFlavor ?? "", takes: TAKES[a.activation?.type] ?? "",
-          cost: priceText(a), off: !canPay(a)
-        });
-      }
-    }
+    fill(actor, box);
     const { head, rows } = S.itemFlags(cls).table;
     box.table = { head, rows: rows.map((cells, i) => ({ cells, now: (i + 1) === level })) };
     boxes.push(box);
+  }
+  // A Color only gets a box if it has something to click
+  const color = C.colorItem(actor);
+  if ( color ) {
+    const box = { id: S.itemFlags(color).color, name: color.name, color: true, pools: [], facts: [], moves: [], uses: [] };
+    fill(actor, box);
+    if ( S.actorFlags(actor).boost ) box.facts.push(["Born to Command", "1d4 on your next attack or save"]);
+    if ( box.moves.length || box.uses.length || box.facts.length ) boxes.push(box);
   }
   return boxes.length ? { boxes, ask: c.ask, asks: ["berserker", "zephyr", "orion"].some(k => levelIn(actor, k)) } : null;
 }

@@ -6,6 +6,7 @@ import { setForm } from "./combat.mjs";
 import { playEmp, playHit } from "./fx.mjs";
 import * as K from "./classes.mjs";
 import * as A from "./aspera.mjs";
+import { addColorConfig } from "./colors.mjs";
 import { empActor, reboot, TIERS } from "./emp.mjs";
 
 const PART = "rrCombat";
@@ -215,6 +216,7 @@ export function addConfig() {
   C.weaponTypeMap.rrRazor = "melee";
   C.weaponProficiencies.rrRazor = "Razors";
   C.weaponProficienciesMap.rrRazor = "rrRazor";
+  addColorConfig();
   C.consumableTypes.rrDevice = { label: "Explosive or Device" };
   // One credit takes the place of one gold piece.
   Object.assign(C.currencies.gp, { label: "Credits", abbreviation: "cr" });

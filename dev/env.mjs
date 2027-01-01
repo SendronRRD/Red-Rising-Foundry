@@ -34,21 +34,22 @@ const uuids = new Map(); globalThis.fromUuidSync = u => uuids.get(u) ?? null; gl
 export const parryTotal = { value: 30 }; globalThis.Roll = class { constructor(f) { this.formula = f; } async evaluate() { log.rolls.push(this.formula); this.total = parryTotal.value; return this; } async toMessage(d) { log.chat.push({ ...d, content: d.flavor, flags: {} }); } };
 export const nextDice = []; globalThis.CONFIG = {
   Dice: { randomUniform: () => nextDice.length ? nextDice.shift() : 0.5 }, queries: {},
-  DND5E: { healingTypes: { healing: {}, temphp: {}, maximum: {} }, damageTypes: { slashing: { isPhysical: true }, piercing: { isPhysical: true }, bludgeoning: { isPhysical: true }, force: {}, fire: {}, lightning: {}, poison: {} }, damageResistanceTypes: {}, itemProperties: {}, validProperties: { weapon: new Set(), equipment: new Set(), consumable: new Set() }, weaponTypes: {}, weaponTypeMap: {}, weaponProficiencies: {}, weaponProficienciesMap: {}, consumableTypes: {}, currencies: { gp: {} } }
+  DND5E: { healingTypes: { healing: {}, temphp: {}, maximum: {} }, damageTypes: { slashing: { isPhysical: true }, piercing: { isPhysical: true }, bludgeoning: { isPhysical: true }, force: {}, fire: {}, lightning: {}, poison: {} }, damageResistanceTypes: {}, itemProperties: {}, validProperties: { weapon: new Set(), equipment: new Set(), consumable: new Set() }, weaponTypes: {}, weaponTypeMap: {}, weaponProficiencies: {}, weaponProficienciesMap: {}, consumableTypes: {}, currencies: { gp: {} }, languages: { standard: { children: {} } }, skills: {}, tools: {} }
 };
 export const attackers = {};
 globalThis.ChatMessage = { getSpeaker: () => ({}), create: async d => { const m = { ...d, id: `m${log.chat.length}`, type: d.type ?? "base", setFlag: async (s, k, v) => { (m.flags[s] ??= {})[k] = v; } }; log.chat.push(m); Hooks.callAll("createChatMessage", m); return m; } };
 class Sheet { static PARTS = { header: {}, details: {}, spells: {}, warnings: {}, tabs: {} }; static TABS = [{ tab: "details" }, { tab: "spells" }]; }
 export class NSheet { static PARTS = { header: {}, features: {}, spells: {}, tabs: {} }; static TABS = [{ tab: "features" }, { tab: "spells" }]; }
 class AAD { get availableAbilities() { return new Set(["str"]); } }
-globalThis.dnd5e = { applications: { actor: { CharacterActorSheet: Sheet, NPCActorSheet: NSheet } }, dataModels: { activity: { AttackActivityData: AAD } } };
+export class WD { get proficiencyMultiplier() { return Number(this.parent.actor.system.traits.weaponProf.value.has({ simpleM: "sim", simpleR: "sim", martialM: "mar", martialR: "mar", rrRazor: "rrRazor" }[this.type.value])); } }
+globalThis.dnd5e = { applications: { actor: { CharacterActorSheet: Sheet, NPCActorSheet: NSheet } }, dataModels: { activity: { AttackActivityData: AAD }, item: { WeaponData: WD } } };
 
 const all = JSON.parse(fs.readFileSync("tmp-packs/all.json"));
 const lib = Object.fromEntries(["razors", "melee", "guns", "armor", "emps"].flatMap(k => all[k]).map(i => [i.name, i]));
 const Real = (await import("./_real.mjs")).default;
 class BaseActor {
   constructor(name, { type = "character", hp = 95, gear = [], prof = 1, owner = false, dr = [] } = {}) {
-    this.name = name; this.id = name; this.uuid = `Actor.${name}`; this.type = type; this.flags = {}; this.statuses = new Set(); this.isOwner = true; this.hasPlayerOwner = owner; this.effects = []; this.items = new Coll();
+    this.name = name; this.documentName = "Actor"; this.id = name; this.uuid = `Actor.${name}`; this.type = type; this.flags = {}; this.statuses = new Set(); this.isOwner = true; this.hasPlayerOwner = owner; this.effects = []; this.items = new Coll();
     this._hp = { value: hp, max: hp, temp: 0, tempmax: 0 }; this.dexSave = 0;
     for ( const n of gear ) this.add(n, prof);
     this.system = { traits: { di: { value: new Set() }, dr: { value: new Set(dr) }, dv: { value: new Set() }, ci: { value: new Set() } }, details: { type: { value: "humanoid" } }, abilities: { dex: { mod: 4 } }, attributes: {} };
@@ -78,6 +79,18 @@ class BaseActor {
       for ( const a of Object.values(src.system.advancement) ) if ( (a.type === "ItemGrant") && (a.level <= level) ) for ( const g of a.configuration.items ) make(all.features.find(f => g.uuid.endsWith(f._id)));
     }
     this.system.attributes.prof = this.profBonus = 2 + Math.floor((level - 1) / 4); this.prep(); return this;
+  }
+  /** Give this character a Color and its traits. */
+  color(name) {
+    const d = all.colors.find(c => c.name === name), actor = this;
+    for ( const src of [d, ...all.traits.filter(t => t.flags["red-rising-5e"].cls === name.toLowerCase())] ) {
+      const item = { id: src._id, uuid: `${this.uuid}.Item.${src._id}`, name: src.name, img: src.img, type: src.type, flags: clone(src.flags), actor, parent: actor, documentName: "Item", system: { ...clone(src.system), properties: new Set() } };
+      const u = item.system.uses; if ( u ) { u.max = u.max === "@prof" ? (this.profBonus ?? 2) : Number(u.max); Object.defineProperty(u, "value", { get: () => u.max - u.spent, enumerable: true }); }
+      item.update = async c => { const e = expand(c); if ( e.system?.uses ) u.spent = e.system.uses.spent; actor.prep(); };
+      if ( item.system.activities ) item.system.activities = new Coll(Object.entries(item.system.activities).map(([k, a]) => [k, { ...a, id: k, item, actor }]));
+      this.items.set(item.id, item);
+    }
+    this.prep(); return this;
   }
   get itemTypes() { const o = { weapon: [], equipment: [], spell: [] }; this.items.forEach(i => (o[i.type] ??= []).push(i)); return o; }
   prep() {

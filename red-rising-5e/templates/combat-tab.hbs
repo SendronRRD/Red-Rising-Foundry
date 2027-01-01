@@ -24,8 +24,8 @@
 
   {{#if classes}}
   {{#each classes.boxes}}
-  <fieldset class="rr-box rr-class rr-{{ id }}">
-    <legend>{{ name }} {{ level }}{{#if path}}, {{ path }}{{/if}}</legend>
+  <fieldset class="rr-box rr-class rr-{{ id }}{{#if color}} rr-color{{/if}}">
+    <legend>{{ name }}{{#if level}} {{ level }}{{/if}}{{#if path}}, {{ path }}{{/if}}</legend>
     {{#each pools}}
     <div class="rr-points">
       <div class="rr-line"><strong>{{ label }}</strong><span class="rr-status">{{ what }}</span></div>
@@ -55,10 +55,10 @@
         <img src="{{ img }}" alt=""><span><strong>{{ name }}</strong><em>{{ takes }}{{#if cost}}, {{ cost }}{{/if}}</em></span></button>
     {{/each}}</div>
     {{/if}}
-    <details class="rr-table" data-rr-fold="table-{{ id }}"><summary>{{ name }} table</summary>
+    {{#if table}}<details class="rr-table" data-rr-fold="table-{{ id }}"><summary>{{ name }} table</summary>
       <table><thead><tr>{{#each table.head}}<th>{{ this }}</th>{{/each}}</tr></thead>
       <tbody>{{#each table.rows}}<tr class="{{#if now}}rr-now{{/if}}">{{#each cells}}<td>{{ this }}</td>{{/each}}</tr>{{/each}}</tbody></table>
-    </details>
+    </details>{{/if}}
   </fieldset>
   {{/each}}
   {{#if editable}}

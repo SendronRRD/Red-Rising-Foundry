@@ -2,11 +2,12 @@
 import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto";
 import { compilePack } from "@foundryvtt/foundryvtt-cli";
 import { buildClasses } from "./classes.mjs";
+import { buildColors } from "./colors.mjs";
 const OUT = path.resolve("red-rising-5e"), TMP = path.resolve("tmp-packs");
 const text = fs.readFileSync("/home/claude/work/phb.txt", "utf8").replaceAll("&nbsp;", " ").replaceAll("\r", "");
 const MOD = "red-rising-5e";
 // Raise this for every release. Foundry offers an update when the number on GitHub is higher.
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 const REPO = "https://github.com/SendronRRD/Red-Rising-Foundry";
 const RAW = "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main";
 const ACT = { blade: "rrBlade000000000", whip: "rrWhip0000000000", fire: "rrFire0000000000", extra: "rrExtraShot00000", spray: "rrSpray000000000" };
@@ -228,6 +229,28 @@ const actors = [
 
 const { classes, paths, features } = buildClasses({ text, id, slug, stats, MOD, activity, save, part });
 
+/* ---- what a new character starts with ---- */
+const starter = (name, type, art, cost, lb, html, system, _id) => { const d = item(name, type, I(art), { price: { value: cost, denomination: "gp" }, weight: { value: lb, units: "lb" }, ...system }, {}, { rarity: "", html: html.startsWith("<") ? html : `<p>${html}</p>` }); if ( _id ) { d._id = _id; d._key = `!items!${_id}`; } return d; };
+const loot = { type: { value: "gear", subtype: "" }, properties: [] };
+const tool = (ability, value = "") => ({ type: { value, baseItem: "" }, ability, proficient: null, properties: [], uses: { spent: 0, max: "", recovery: [] }, activities: {}, bonus: "", chatFlavor: "" });
+const use1 = { uses: { spent: 0, max: "1", autoDestroy: true, recovery: [] } };
+const everyday = n => { const l = text.split("\n").find(x => x.startsWith(`**${n}.**`)); if ( !l ) throw new Error(`No entry: ${n}`); return `<p>${inline(l.replace(/^\*\*.+?\*\* /, ""))}</p>`; };
+const blade = (number, denomination, props, value, range = {}) => ({ type: { value, baseItem: "" }, properties: props, damage: { base: part({ number, denomination, type: props.includes("thr") ? "piercing" : "slashing" }), versatile: part(null) }, range: { value: null, long: null, reach: null, units: "ft", ...range }, uses: { spent: 0, max: "", recovery: [] }, magicalBonus: null, mastery: "", proficient: null, activities: { [ACT.fire]: attack(ACT.fire, "Attack", props.includes("thr") ? "" : "melee", true, []) } });
+const acts = { stable: id("act:medkit"), stim: id("act:stim") };
+const kit = [
+  starter("Datapad", "loot", "magic/symbols/squares-3d-green", 100, 1, everyday("Datapad"), loot), starter("Hacking Kit", "tool", "commodities/tech/metal-insert", 250, 2, everyday("Hacking Kit"), tool("int"), "rrToolHacking000"),
+  starter("Medkit", "consumable", "containers/bags/case-simple-brown", 75, 3, entry("Medkit").html, { type: { value: "trinket", subtype: "" }, properties: [], magicalBonus: null, damage: { base: part(null), replace: false }, uses: { spent: 0, max: "10", autoDestroy: false, recovery: [] }, activities: { [acts.stable]: activity(acts.stable, "utility", "Stabilize", { consumption: spend(1), description: { chatFlavor: "A creature at 0 hit points is stable, without a check.", value: "" }, roll: { formula: "", name: "", prompt: false, visible: false } }) } }),
+  starter("Stim", "consumable", "consumables/potions/potion-tube-corked-blue", 40, 0, entry("Stim").html, { quantity: 2, type: { value: "trinket", subtype: "" }, properties: [], magicalBonus: null, damage: { base: part(null), replace: false }, ...use1, activities: { [acts.stim]: activity(acts.stim, "heal", "Jolt", { activation: { type: "bonus", value: 1, condition: "", override: false }, consumption: spend(1), healing: part({ number: 1, denomination: 8, type: "temphp" }) }) } }),
+  starter("Official Seal", "loot", "commodities/treasure/token-brass-round", 0, 0, "It proves which office you speak for.", loot), starter("Ritual Vestments", "loot", "equipment/chest/robe-layered-white", 0, 4, "The robes a White wears to altar and court.", loot),
+  starter("Fine Clothes", "loot", "equipment/chest/robe-layered-red", 75, 5, "Good enough for a Gold's table.", loot), starter("Guild Collar", "loot", "sundries/misc/pet-collar-red", 0, 1, "It shows which guild an Orange belongs to.", loot),
+  starter("Engineer's Tools", "tool", "tools/hand/wrench-steel", 60, 8, "For building, fixing, and taking apart machines.", tool("int", "art"), "rrToolEngineer00"), starter("Carver's Tools", "tool", "tools/hand/needle-grey", 20, 8, "For reshaping living tissue.", tool("dex", "art"), "rrToolCarver0000"),
+  starter("Artist's Tools", "tool", "tools/hand/brush-paint-brown-tan", 20, 8, "Brushes, pigments, and a light table.", tool("dex", "art")), starter("Cook's Tools", "tool", "tools/cooking/pot-camping-iron-black", 20, 8, "Knives, pans, and a good pot.", tool("wis", "art")),
+  starter("Farming Tools", "tool", "tools/hand/sickle-steel-grey", 20, 8, "For planting, pruning, and harvest.", tool("wis", "art")), starter("Work Tools", "tool", "tools/hand/shovel-spade-steel-grey", 20, 8, "Whatever your shift needed.", tool("str", "art")),
+  starter("Iron Dagger", "weapon", "weapons/daggers/dagger-straight-blue", 0, 1, "A ritual blade that still cuts.", blade(1, 4, ["fin", "lgt", "thr", "rrEmpProof"], "simpleM", { value: 20, long: 60 })),
+  starter("DuroSteel Axe", "weapon", "weapons/axes/axe-battle-worn", 0, 7, "A greataxe made for Obsidian hands.", blade(1, 12, ["hvy", "two", "rrEmpProof"], "martialM"))
+];
+const { colors, traits } = buildColors({ text, id, slug, stats, MOD, activity, save, part, gear: [...all, ...kit] });
+
 /* ---- write ---- */
 fs.rmSync(TMP, { recursive: true, force: true });
 const folders = {};
@@ -238,25 +261,28 @@ const pack = async (name, docs, type) => {
   await compilePack(dir, path.join(OUT, "packs", name), { log: false });
 };
 const folder = (name, docs, color, sort) => { const _id = id(`folder:${name}`); docs.forEach(d => d.folder = _id); return { _id, _key: `!folders!${_id}`, name, type: "Item", color, sorting: "m", sort, folder: null, flags: {}, description: "", _stats: stats }; };
-[razors, melee, guns, armor, emps].forEach(l => l.forEach((d, i) => d.sort = i * 100));
-const fl = [folder("Razors", razors, "#a3202c", 1), folder("Melee Weapons", melee, "#7a5c2e", 2), folder("Firearms", guns, "#2f5f8f", 3), folder("Armor, Shields and Boots", armor, "#5f6b76", 4), folder("EMP Grenades", emps, "#5a3f8f", 5)];
-await pack("gear", [...all, ...fl]);
+[razors, melee, guns, armor, emps, kit].forEach(l => l.forEach((d, i) => d.sort = i * 100));
+const fl = [folder("Razors", razors, "#a3202c", 1), folder("Melee Weapons", melee, "#7a5c2e", 2), folder("Firearms", guns, "#2f5f8f", 3), folder("Armor, Shields and Boots", armor, "#5f6b76", 4), folder("EMP Grenades", emps, "#5a3f8f", 5), folder("Starting Gear", kit, "#4f6f4a", 6)];
+await pack("gear", [...all, ...kit, ...fl]);
+[colors, traits].forEach(l => l.forEach((d, i) => d.sort = i * 100));
+await pack("colors", [...colors, ...traits, folder("Colors", colors, "#a3202c", 1), folder("Color Traits", traits, "#5f6b76", 2)]);
 await pack("test-actors", actors);
 [classes, paths, features].forEach(l => l.forEach((d, i) => d.sort = i * 100));
 await pack("classes", [...classes, ...paths, ...features, folder("Classes", classes, "#a3202c", 1), folder("Paths", paths, "#7a5c2e", 2), folder("Features", features, "#5f6b76", 3)]);
 fs.writeFileSync(path.join(OUT, "module.json"), JSON.stringify({
   id: MOD, title: "Red Rising 5e", version: VERSION,
   url: REPO, manifest: `${RAW}/module.json`, download: `${RAW}/releases/red-rising-5e-${VERSION}.zip`,
-  description: "Red Rising combat for D&D 5e: razors, pulseShields, damage reduction, Parry and EMPs. Five classes with their paths, animations and sounds.",
+  description: "Red Rising combat for D&D 5e: razors, pulseShields, damage reduction, Parry and EMPs. All fourteen Colors, five classes with their paths, animations and sounds.",
   authors: [{ name: "Joshua" }], compatibility: { minimum: "14.367", verified: "14" },
   relationships: { systems: [{ id: "dnd5e", type: "system", compatibility: { minimum: "6.1.0", verified: "6.1.2" } }] },
   socket: true, esmodules: ["scripts/main.mjs"], styles: ["styles/red-rising.css"],
   packs: [
+    { name: "colors", label: "Red Rising: Colors", path: "packs/colors", type: "Item", system: "dnd5e", ownership: { PLAYER: "OBSERVER", ASSISTANT: "OWNER" }, flags: { dnd5e: { types: ["race", "feat"] } } },
     { name: "classes", label: "Red Rising: Classes", path: "packs/classes", type: "Item", system: "dnd5e", ownership: { PLAYER: "OBSERVER", ASSISTANT: "OWNER" }, flags: { dnd5e: { types: ["class", "subclass", "feat"] } } },
     { name: "gear", label: "Red Rising: Weapons and Armor", path: "packs/gear", type: "Item", system: "dnd5e", ownership: { PLAYER: "OBSERVER", ASSISTANT: "OWNER" } },
     { name: "test-actors", label: "Red Rising: Test Characters", path: "packs/test-actors", type: "Actor", system: "dnd5e", ownership: { PLAYER: "NONE", ASSISTANT: "OWNER" } }
   ],
-  packFolders: [{ name: "Red Rising", sorting: "m", color: "#7a1620", packs: ["classes", "gear", "test-actors"] }]
+  packFolders: [{ name: "Red Rising", sorting: "m", color: "#7a1620", packs: ["colors", "classes", "gear", "test-actors"] }]
 }, null, 2));
-fs.writeFileSync("tmp-packs/all.json", JSON.stringify({ razors, melee, guns, armor, emps, actors, classes, paths, features }, null, 1));
-console.log(Object.entries({ razors, melee, guns, armor, emps, actors, classes, paths, features }).map(([k, v]) => `${k}: ${v.length}`).join(", "));
+fs.writeFileSync("tmp-packs/all.json", JSON.stringify({ razors, melee, guns, armor, emps, kit, actors, classes, paths, features, colors, traits }, null, 1));
+console.log(Object.entries({ razors, melee, guns, armor, emps, kit, actors, classes, paths, features, colors, traits }).map(([k, v]) => `${k}: ${v.length}`).join(", "));

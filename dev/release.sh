@@ -11,5 +11,5 @@ mkdir -p "$REPO/releases" "$REPO/dev"
 rm -rf "$REPO/red-rising-5e"; cp -r red-rising-5e "$REPO/"
 cp red-rising-5e/module.json red-rising-5e/README.md "$REPO/"
 cp red-rising-5e.zip "$REPO/releases/red-rising-5e-$V.zip"
-cp src/build.mjs src/classes.mjs src/release.sh test/env.mjs test/run.test.mjs test/classes.test.mjs test/icons.txt package.json "$REPO/dev/"
+cp src/build.mjs src/classes.mjs src/colors.mjs src/release.sh test/env.mjs test/run.test.mjs test/classes.test.mjs test/icons.txt package.json "$REPO/dev/"
 echo "ready: $V"; grep -E "^# pass" /tmp/test.log

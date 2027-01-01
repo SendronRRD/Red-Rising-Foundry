@@ -1,5 +1,7 @@
 # Red Rising 5e
 
+Version 0.5.0 adds all fourteen Colors, with their starting gear, the Technology skill, and the handbook's languages.
+
 Version 0.4.0 adds Aspera and the new Parry.
 - Aspera is a folded line at the top of the Combat tab. Open it for the table. It comes back by itself when you rest.
 - Parry now uses your reaction and a razor roll against the attacker's roll. The button is on the attack card in chat, and it has to be pressed before damage is rolled.
@@ -45,6 +47,12 @@ Import Test Gold A and Test Gold B from the "Red Rising: Test Characters" compen
 2. On the first one's Combat tab, open Aspera and press Use next to Strike. Pick an attack.
 3. The points should drop by 2, and the table should say Used this round until their next turn starts.
 4. Take a short rest. 1 point should come back.
+
+## Try a Color
+1. Clear any Color bonuses you typed in by hand, or they count twice.
+2. Open the "Red Rising: Colors" compendium and drag a Color onto the sheet. Foundry asks for anything you have to choose.
+3. Check the ability scores, speed, and Features tab. The starting gear is in the Inventory tab.
+4. On a Gold, target an ally and press Born to Command on the Combat tab. The ally's next attack or save should add 1d4.
 
 ## Try a class
 1. Make a new character and set the ability scores.

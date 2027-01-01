@@ -97,3 +97,7 @@ button.rr-roll-damage { width: 100%; min-height: 38px; margin-top: 6px; font-siz
 .rr-parry-note p { margin: 4px 0; }
 .rr-parry-note button, button.rr-parry-button { width: 100%; min-height: 30px; margin: 4px 0; }
 .rr-pick .form-footer, .rr-pick footer { max-height: 60vh; overflow-y: auto; }
+
+.rr-combat .rr-gold { --rr-c: #b08d2e; } .rr-combat .rr-silver { --rr-c: #7d8a94; } .rr-combat .rr-copper { --rr-c: #a8643a; } .rr-combat .rr-white { --rr-c: #a09a8c; } .rr-combat .rr-blue { --rr-c: #2f6fb0; }
+.rr-combat .rr-yellow { --rr-c: #b79a1c; } .rr-combat .rr-violet { --rr-c: #7a4da0; } .rr-combat .rr-green { --rr-c: #3c8a4a; } .rr-combat .rr-orange { --rr-c: #c8701e; } .rr-combat .rr-gray { --rr-c: #6b7076; }
+.rr-combat .rr-brown { --rr-c: #76553a; } .rr-combat .rr-obsidian { --rr-c: #3a3f4a; } .rr-combat .rr-pink { --rr-c: #c2608f; } .rr-combat .rr-red { --rr-c: #a3202c; }

@@ -5,6 +5,7 @@ import { registerCombat, hitDialog, startParry } from "./combat.mjs";
 import * as A from "./aspera.mjs";
 import { registerEmp, detonate, empActor, rigEmp } from "./emp.mjs";
 import * as K from "./classes.mjs";
+import * as C from "./colors.mjs";
 import { registerFx } from "./fx.mjs";
 import { addTab, addConfig, patchWhip } from "./sheet.mjs";
 
@@ -37,14 +38,17 @@ Hooks.once("init", () => {
   addTab();
   registerCombat();
   A.registerAspera();
+  C.registerColors();
   registerEmp();
   registerFx();
   CONFIG.queries[`${MOD}.parry`] = data => hitDialog(data);
   CONFIG.queries[`${MOD}.rigEmp`] = data => S.isActive() ? rigEmp(data) : false;
   CONFIG.queries[`${MOD}.startParry`] = data => S.isActive() ? startParry(data) : false;
   CONFIG.queries[`${MOD}.help`] = data => S.isActive() ? A.help(data) : false;
+  CONFIG.queries[`${MOD}.boost`] = data => S.isActive() ? C.boost(data) : false;
+  CONFIG.queries[`${MOD}.restoreGear`] = data => S.isActive() ? C.restoreGear(data) : false;
   CONFIG.queries[`${MOD}.holdLine`] = data => S.isActive() ? K.holdLine(data) : false;
-  game.modules.get(MOD).api = { detonate, empActor, rules: R, state: S, classes: K, aspera: A };
+  game.modules.get(MOD).api = { detonate, empActor, rules: R, state: S, classes: K, aspera: A, colors: C };
 });
 
 /** Keep effects in step with whatever gear is worn and working. */
