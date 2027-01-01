@@ -1,5 +1,7 @@
 # Red Rising 5e
 
+Version 0.5.2 matches the handbook's new starting gear. Golds get a Standard Razor and a datapad, and a Gold whose class also gives a razor gets 500 credits instead.
+
 Version 0.5.1 takes the Aegis out of a Gold's starting gear.
 
 Version 0.5.0 adds all fourteen Colors, with their starting gear, the Technology skill, and the handbook's languages.

@@ -7,7 +7,7 @@ const OUT = path.resolve("red-rising-5e"), TMP = path.resolve("tmp-packs");
 const text = fs.readFileSync("/home/claude/work/phb.txt", "utf8").replaceAll("&nbsp;", " ").replaceAll("\r", "");
 const MOD = "red-rising-5e";
 // Raise this for every release. Foundry offers an update when the number on GitHub is higher.
-const VERSION = "0.5.1";
+const VERSION = "0.5.2";
 const REPO = "https://github.com/SendronRRD/Red-Rising-Foundry";
 const RAW = "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main";
 const ACT = { blade: "rrBlade000000000", whip: "rrWhip0000000000", fire: "rrFire0000000000", extra: "rrExtraShot00000", spray: "rrSpray000000000" };

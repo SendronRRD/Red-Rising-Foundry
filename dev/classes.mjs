@@ -198,7 +198,7 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
     classes.push(item(Name, "class", IMG[cls], `class:${cls}`, {
       description: { value: `${html(intro)}<p><strong>Equipment:</strong> ${facts.Equipment}</p>`, chat: "" }, identifier: cls, levels: 1, advancement: wrap(advs), startingEquipment: [], wealth: "",
       spellcasting: { progression: "none", ability: "", preparation: { formula: "" } }, primaryAbility: { value: key, all: false }, hd: { denomination: facts["Hit Dice"].match(/d\d+/)[0], spent: 0, additional: "" }, properties: []
-    }, { table: { head, rows: body }, aspera: calls[cls] ?? (() => { throw new Error(`${Name}: no Aspera row`); })() }));
+    }, { table: { head, rows: body }, razor: /razor/i.test(facts.Equipment.replace(/other than a razor/g, "")), aspera: calls[cls] ?? (() => { throw new Error(`${Name}: no Aspera row`); })() }));
 
     const psec = parts(big[`${Name} Paths`], "###");
     for ( const [path, ls] of Object.entries(psec) ) {

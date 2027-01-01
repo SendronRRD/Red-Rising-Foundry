@@ -65,6 +65,17 @@ export async function onAdded(item) {
   return S.say(actor, `<p><strong>${S.esc(actor.name)}</strong> is a ${S.esc(item.name)}. ${notes.join(" ")}</p>`);
 }
 
+/** A Gold whose first class also gives a razor gets credits instead of a second one. Works in either order, once. */
+export async function razorCredits(actor) {
+  if ( (actor?.documentName !== "Actor") || (actor.type !== "character") || S.actorFlags(actor).razorCredits ) return;
+  const amount = S.itemFlags(colorItem(actor)).razorCredits;
+  const classes = actor.items.filter(i => i.type === "class");
+  const first = classes.length === 1 ? classes[0] : classes.find(i => i.id === actor.system.details?.originalClass);
+  if ( !amount || !S.itemFlags(first).razor ) return;
+  await actor.update({ "system.currency.gp": (actor.system.currency?.gp ?? 0) + amount, [`flags.${MOD}.razorCredits`]: true });
+  return S.say(actor, `<p><strong>${S.esc(actor.name)}</strong> gets ${amount} extra credits instead of a second razor.</p>`);
+}
+
 /* ---------------------------------------------- */
 /*  Traits with a button                          */
 /* ---------------------------------------------- */
@@ -147,6 +158,7 @@ export function registerColors() {
   });
   Hooks.on("dnd5e.restCompleted", actor => clearBoost(actor));
   Hooks.on("createItem", (item, options, userId) => {
-    if ( (userId === game.userId) && (item.type === "race") ) onAdded(item).catch(err => console.error(`${MOD} | Could not finish adding ${item.name}`, err));
+    if ( (userId !== game.userId) || !["race", "class"].includes(item.type) ) return;
+    Promise.resolve(item.type === "race" ? onAdded(item) : null).then(() => razorCredits(item.parent)).catch(err => console.error(`${MOD} | Could not finish adding ${item.name}`, err));
   });
 }

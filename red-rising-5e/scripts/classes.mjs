@@ -950,7 +950,11 @@ export async function syncWithBook(actor) {
       });
       news.push(item.name);
     }
-    for ( const key of ["table", "aspera"] ) {
+    if ( S.itemFlags(item).table && (item.system.description?.value !== data.system.description.value) ) {
+      await item.update({ "system.description.value": data.system.description.value });
+      news.push(item.name);
+    }
+    for ( const key of ["table", "aspera", "razor"] ) {
       const now = data.flags?.[MOD]?.[key];
       if ( now && (JSON.stringify(now) !== JSON.stringify(S.itemFlags(item)[key])) ) await item.update({ [`flags.${MOD}.${key}`]: now });
     }
