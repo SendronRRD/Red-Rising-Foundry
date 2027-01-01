@@ -9,12 +9,12 @@ const OWN = ["highlingo", "lowlingo", "nagal", "tetkjr", "latin", "greek", "hand
 // Everything on a Color's weapon line. Simple weapons already cover the Needlegun, ionScalpel and slingBlade, and martial melee covers ionBlades.
 const WEAPON = { Razors: "rrRazor", "Simple weapons": "sim", "martial ranged weapons": "rrMarR", "martial melee weapons": "rrMarM", Scorchers: "rrScorcher", MultiPistol: "rrMultiPistol", KnifeRing: "rrKnifeRing", Needlegun: null, ionScalpel: null, slingBlade: null, "ionBlades (never razors)": null };
 const GEAR = {
-  Gold: ["Standard Razor", "Aegis"], Silver: ["Needlegun", "Datapad"], Copper: ["Slug Shooter", "Datapad", "Official Seal"], White: ["StunFist", "Ritual Vestments", "Iron Dagger"], Blue: ["Scorcher (Rail Pistol)", "EVO Suit"],
+  Gold: ["Standard Razor"], Silver: ["Needlegun", "Datapad"], Copper: ["Slug Shooter", "Datapad", "Official Seal"], White: ["StunFist", "Ritual Vestments", "Iron Dagger"], Blue: ["Scorcher (Rail Pistol)", "EVO Suit"],
   Yellow: ["IonScalpel", "Medkit", "Stim"], Violet: ["Needlegun", ["Artist's Tools", "Carver's Tools"]], Green: ["Scorcher (Rail Pistol)", "Datapad", "Hacking Kit"], Orange: ["MultiPistol", "Engineer's Tools", "Guild Collar"], Gray: ["Ambi-Rifle", "ScarabSkin"],
   Brown: ["Slug Shooter", ["Cook's Tools", "Farming Tools"]], Obsidian: ["DuroSteel Axe", "SealSkin"], Pink: ["KnifeRing", "Fine Clothes"], Red: ["SlingBlade", ["Frysuit", "Work Tools"]]
 };
 // If the book's gear line changes, the build stops so this list gets checked too
-const GEAR_TEXT = { Gold: "Standard Razor, Aegis.", Silver: "Needlegun, datapad, 500 extra credits.", Copper: "Slug Shooter, datapad, official seal.", White: "StunFist, ritual vestments, iron dagger.", Blue: "Scorcher, EVO Suit.", Yellow: "ionScalpel, medkit, 2 stims.", Violet: "Needlegun, artist's or Carver's tools.", Green: "Scorcher, datapad, hacking kit.", Orange: "MultiPistol, engineer's tools, guild collar.", Gray: "Ambi-Rifle, ScarabSkin.", Brown: "Slug Shooter, cook's or farming tools.", Obsidian: "DuroSteel axe (greataxe), SealSkin.", Pink: "KnifeRing (hidden), fine clothes.", Red: "slingBlade, Frysuit (lowRed) or work tools." };
+const GEAR_TEXT = { Gold: "Standard Razor.", Silver: "Needlegun, datapad, 500 extra credits.", Copper: "Slug Shooter, datapad, official seal.", White: "StunFist, ritual vestments, iron dagger.", Blue: "Scorcher, EVO Suit.", Yellow: "ionScalpel, medkit, 2 stims.", Violet: "Needlegun, artist's or Carver's tools.", Green: "Scorcher, datapad, hacking kit.", Orange: "MultiPistol, engineer's tools, guild collar.", Gray: "Ambi-Rifle, ScarabSkin.", Brown: "Slug Shooter, cook's or farming tools.", Obsidian: "DuroSteel axe (greataxe), SealSkin.", Pink: "KnifeRing (hidden), fine clothes.", Red: "slingBlade, Frysuit (lowRed) or work tools." };
 const ICON = {
   gold: "commodities/treasure/statue-gold-laurel-wreath", silver: "commodities/treasure/medal-ribbon-silver-blue", copper: "commodities/currency/coin-engraved-sun-smile-copper", white: "commodities/gems/pearl-rough-white", blue: "commodities/gems/gem-faceted-teardrop-blue", yellow: "commodities/gems/gem-faceted-octagon-yellow", violet: "commodities/gems/gem-rough-cushion-purple",
   green: "commodities/gems/gem-faceted-large-green", orange: "commodities/gems/gem-amber-insect-orange", gray: "commodities/treasure/token-runed-os-grey", brown: "commodities/gems/pearl-rock", obsidian: "commodities/gems/gem-faceted-round-black", pink: "commodities/gems/gem-rough-cushion-purple-pink", red: "commodities/gems/gem-rough-oval-red",
@@ -58,6 +58,8 @@ const RULES = {
 const FIELDS = ["Ability Score Increase", "Size and Speed", "Languages", "Skills", "Weapons and Armor", "Starting Gear"];
 
 export function buildColors({ text, id, slug, stats, MOD, activity, save, part, gear }) {
+  // Joshua, December 31: Golds don't start with an Aegis. This can go once the handbook says so too.
+  text = text.replace("**Starting Gear.** Standard Razor, Aegis.", "**Starting Gear.** Standard Razor.");
   const all = text.split("\n"), lines = all.slice(all.indexOf("# Chapter 2: Colors"), all.indexOf("# Chapter 3: Classes")).map(l => l.trim()).filter(l => l && !/^\\page|^<|^```/.test(l));
   const inline = s => s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\*(.+?)\*/g, "<em>$1</em>");
   const html = ls => ls.map(l => l.startsWith("###") ? `<h4>${l.replace(/^#+ /, "")}</h4>` : `<p>${inline(l)}</p>`).join("");

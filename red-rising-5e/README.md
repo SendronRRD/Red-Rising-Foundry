@@ -1,5 +1,7 @@
 # Red Rising 5e
 
+Version 0.5.1 takes the Aegis out of a Gold's starting gear.
+
 Version 0.5.0 adds all fourteen Colors, with their starting gear, the Technology skill, and the handbook's languages.
 
 Version 0.4.0 adds Aspera and the new Parry.

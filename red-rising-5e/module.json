@@ -1,10 +1,10 @@
 {
   "id": "red-rising-5e",
   "title": "Red Rising 5e",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "url": "https://github.com/SendronRRD/Red-Rising-Foundry",
   "manifest": "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main/module.json",
-  "download": "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main/releases/red-rising-5e-0.5.0.zip",
+  "download": "https://raw.githubusercontent.com/SendronRRD/Red-Rising-Foundry/main/releases/red-rising-5e-0.5.1.zip",
   "description": "Red Rising combat for D&D 5e: razors, pulseShields, damage reduction, Parry and EMPs. All fourteen Colors, five classes with their paths, animations and sounds.",
   "authors": [
     {
