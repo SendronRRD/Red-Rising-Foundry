@@ -1,5 +1,5 @@
 import test from "node:test"; import assert from "node:assert/strict";
-import { Actor, fight, go, hit, damageMessage, settle, dialogAnswer, log, nextDice, NSheet } from "./env.mjs";
+import { attackMessage, parryTotal, Actor, fight, go, hit, damageMessage, settle, dialogAnswer, log, nextDice, NSheet } from "./env.mjs";
 const S = await import("../red-rising-5e/scripts/state.mjs"), R = await import("../red-rising-5e/scripts/rules.mjs"), E = await import("../red-rising-5e/scripts/emp.mjs"), C = await import("../red-rising-5e/scripts/combat.mjs");
 const B = "rrBlade000000000", W = "rrWhip0000000000", F = "rrFire0000000000"; const eq = assert.equal; let n = 0;
 const gold = (gear = ["Standard Razor", "PulseArmor", "Aegis"], o = {}) => new Actor(`Gold${n++}`, { gear, ...o });
@@ -46,19 +46,34 @@ test("a crit hits the generator: off until the end of their next turn, points ke
   const s = ammo(), g = gold(["PulseArmor"]), c = fight(s, g); await hit(g, damageMessage(s, "Ambi-Rifle", F, 10, { critical: true })); eq(d(g).shieldUp, false);
   await go(c, 1, 1); eq(d(g).shieldUp, false); await go(c, 2, 0); eq(d(g).shield, 20);
 });
-test("Parry asks, halves the hit, and works once a round", async () => {
-  const g = gold(), s = gold(), c = fight(g, s); log.dialogs = 0; dialogAnswer.value = true; await g.update({ "flags.red-rising-5e.parryMode": "ask" });
-  await hit(g, damageMessage(s, "Standard Razor", B, 21)); eq(hp(g), 85); eq(log.dialogs, 1);
-  await hit(g, damageMessage(s, "Standard Razor", B, 21)); eq(hp(g), 64); eq(log.dialogs, 1);
-  await go(c, 2, 0); dialogAnswer.value = false; await hit(g, damageMessage(s, "Standard Razor", B, 10)); eq(hp(g), 54); eq(log.dialogs, 2); eq(S.parryBlock(g), null); dialogAnswer.value = true;
+const parry = m => t => CONFIG.queries["red-rising-5e.startParry"]({ message: m.id, target: t.uuid });
+const cut = (s, t, m, dice = 21) => { const x = damageMessage(s, "Standard Razor", B, dice); x.flags["red-rising-5e"].attackId = m.id; return hit(t, x); };
+test("Parry: a reaction, rolled with advantage against the attack roll, for half damage", async () => {
+  const g = gold(), s = gold(), c = fight(g, s); parryTotal.value = 20; let m = attackMessage(s, "Standard Razor", B, g, { total: 20 });
+  eq(await parry(m)(g), true); eq(log.rolls.at(-1), "2d20kh + 5"); eq(S.parryBlock(g), "Reaction used"); await cut(s, g, m); eq(hp(g), 85); // a tie is enough
+  m = attackMessage(s, "Standard Razor", B, g); eq(await parry(m)(g), false); await cut(s, g, m); eq(hp(g), 64);
+  await go(c, 2, 1); eq(S.parryBlock(g), "Reaction used"); await go(c, 3, 0); eq(S.parryBlock(g), null);
+  parryTotal.value = 19; m = attackMessage(s, "Standard Razor", B, g, { total: 20 }); eq(await parry(m)(g), true); await cut(s, g, m, 10); eq(hp(g), 54); eq(S.parryBlock(g), "Reaction used"); // failing still costs it
+});
+test("Parry can't touch a critical, comes too late after damage, and needs a real target", async () => {
+  const g = gold(), s = gold(), o = gold(); fight(g, s, o); parryTotal.value = 30;
+  eq(await parry(attackMessage(s, "Standard Razor", B, g, { critical: true }))(g), false); eq(await parry(attackMessage(s, "Standard Razor", B, g, { flags: { noParry: true } }))(g), false);
+  const m = attackMessage(s, "Standard Razor", B, g); eq(await parry(m)(o), false); game.messages.set("late", { id: "late", type: "damage", flags: { "red-rising-5e": { attackId: m.id } } }); eq(await parry(m)(g), false); eq(S.parryBlock(g), null); eq(hp(g), 95);
 });
 test("no Parry without proficiency, a razor, or against a gun", async () => {
   const s = gold(), t = ammo(); log.dialogs = 0;
-  for ( const [g, a, w, k] of [[gold(["Standard Razor"], { prof: 0 }), s, "Standard Razor", B], [gold(["Training Razor"]), s, "Standard Razor", B], [gold(["Standard Razor"]), t, "Ambi-Rifle", F]] ) { fight(g, a); await hit(g, damageMessage(a, w, k, 10)); eq(hp(g), 85); }
+  for ( const [g, a, w, k] of [[gold(["Standard Razor"], { prof: 0 }), s, "Standard Razor", B], [gold(["Training Razor"]), s, "Standard Razor", B], [gold(["Standard Razor"]), t, "Ambi-Rifle", F]] ) { fight(g, a); eq(await parry(attackMessage(a, w, k, g))(g), false); await hit(g, damageMessage(a, w, k, 10)); eq(hp(g), 85); }
   eq(log.dialogs, 0);
 });
+test("the damage window: by hand never asks, Ask me asks, Always just rolls", async () => {
+  for ( const [mode, yes, asks, won] of [["never", false, 0, undefined], ["ask", true, 1, true], ["ask", false, 1, undefined], ["always", false, 0, true]] ) {
+    const g = gold(), s = gold(); fight(g, s); await g.update({ "flags.red-rising-5e.parryMode": mode }); parryTotal.value = 30; log.asked.length = 0; dialogAnswer.value = o => /Parry/.test(o.window.title) ? yes : null;
+    const m = attackMessage(s, "Standard Razor", B, g); Hooks.callAll("dnd5e.postRollAttack", [{ total: 20, parent: m }], { subject: s.items.get("Standard Razor").system.activities.get(B) }); await settle();
+    eq(log.asked.filter(o => /Parry/.test(o.window.title)).length, asks, mode); eq(Object.values(m.flags["red-rising-5e"].parry ?? {})[0]?.won, won, mode);
+  }
+  dialogAnswer.value = true;
+});
 test("no Parry in the air on gravBoots", () => { const g = gold(["Standard Razor", "GravBoots"]); g.tokens = [{ elevation: 30 }]; eq(S.parryBlock(g), null); g.flags["red-rising-5e"] = { gear: { GravBoots: { on: true } } }; eq(S.parryBlock(g), "Flying on gravBoots"); });
-test("always and never Parry skip the question", async () => { const g = gold(["Standard Razor"]), s = gold(); fight(g, s); log.dialogs = 0; await g.update({ "flags.red-rising-5e.parryMode": "always" }); await hit(g, damageMessage(s, "Standard Razor", B, 20)); eq(hp(g), 85); eq(log.dialogs, 0); });
 test("resistance applies before the shield, like normal 5e", async () => { const g = gold(["PulseArmor"], { dr: ["fire"] }), s = ammo(); fight(g, s); await hit(g, damageMessage(s, "Plasma Rifle", F, 20)); eq(d(g).shield, 20); });
 test("EMP: shield, servos and Aegis die, armor turns into a cage, then all of it comes back", async () => {
   const g = gold(), c = fight(g); await S.syncEffects(g); assert.deepEqual(names(g), ["PulseArmor"]); eq(g.system.attributes.ac.value, 22);
@@ -134,7 +149,7 @@ test("a critical skips the window that could undo it; a normal hit doesn't", () 
 test("weapon attacks don't post the item card", () => { const s = gold(), m = {}; Hooks.call("dnd5e.preUseActivity", Object.assign(s.items.get("Standard Razor").system.activities.get(B), {}), {}, {}, m); eq(m.create, false); });
 test("a hit opens the damage window, and the answer rolls a critical with the right targets", async () => {
   const s = gold(), t = gold(), act = s.items.get("Standard Razor").system.activities.get(B); let got; act.rollDamage = async (...a) => { got = a; };
-  const attack = { id: "atk1", type: "attack", rolls: [{ total: 27, isCritical: true }], getAssociatedActivity: () => act, system: { evaluatedTargets: [{ actor: t.uuid, name: "T", isMiss: false }], toObject: () => ({ targets: ["T"] }) } };
+  const attack = { id: "atk1", type: "attack", flags: {}, setFlag: async () => {}, rolls: [{ total: 27, isCritical: true }], getAssociatedActivity: () => act, system: { evaluatedTargets: [{ actor: t.uuid, name: "T", isMiss: false }], toObject: () => ({ targets: ["T"] }) } };
   dialogAnswer.value = { roll: true, extra: "" }; Hooks.callAll("dnd5e.postRollAttack", [{ total: 27, parent: attack }], { subject: act }); await settle();
   eq(got[0].isCritical, true); eq(got[1].configure, false); eq(got[2].data.flags["red-rising-5e"].attackId, "atk1"); assert.deepEqual(got[2].data.system.targets, ["T"]);
   got = null; attack.system.evaluatedTargets[0].isMiss = true; Hooks.callAll("dnd5e.postRollAttack", [{ total: 5, parent: attack }], { subject: act }); await settle(); eq(got, null); dialogAnswer.value = true;

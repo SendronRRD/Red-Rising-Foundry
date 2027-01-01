@@ -1,7 +1,8 @@
 import { MOD } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
-import { registerCombat, parryDialog, lateParry } from "./combat.mjs";
+import { registerCombat, hitDialog, startParry } from "./combat.mjs";
+import * as A from "./aspera.mjs";
 import { registerEmp, detonate, empActor, rigEmp } from "./emp.mjs";
 import * as K from "./classes.mjs";
 import { registerFx } from "./fx.mjs";
@@ -24,7 +25,7 @@ function settings() {
   add("noSpin", "Keep tokens from turning when they move",
     "Tokens slide without spinning to face the way they're going. You can still turn one by hand.", true);
   add("hideSpells", "Hide the Spells tab", "The tab still shows on anyone who has a spell.", true, { requiresReload: true });
-  add("parryTimeout", "Seconds to answer a Parry", "If the player doesn't answer in time, they don't Parry.", 30, {
+  add("parryTimeout", "Seconds to answer when hit", "How long a player has to answer a Parry or class reaction window. If they don't, they take the hit.", 30, {
     type: Number, range: { min: 10, max: 120, step: 5 }
   });
 }
@@ -35,13 +36,15 @@ Hooks.once("init", () => {
   patchWhip();
   addTab();
   registerCombat();
+  A.registerAspera();
   registerEmp();
   registerFx();
-  CONFIG.queries[`${MOD}.parry`] = data => parryDialog(data);
+  CONFIG.queries[`${MOD}.parry`] = data => hitDialog(data);
   CONFIG.queries[`${MOD}.rigEmp`] = data => S.isActive() ? rigEmp(data) : false;
-  CONFIG.queries[`${MOD}.lateParry`] = data => S.isActive() ? lateParry(data) : false;
+  CONFIG.queries[`${MOD}.startParry`] = data => S.isActive() ? startParry(data) : false;
+  CONFIG.queries[`${MOD}.help`] = data => S.isActive() ? A.help(data) : false;
   CONFIG.queries[`${MOD}.holdLine`] = data => S.isActive() ? K.holdLine(data) : false;
-  game.modules.get(MOD).api = { detonate, empActor, rules: R, state: S, classes: K };
+  game.modules.get(MOD).api = { detonate, empActor, rules: R, state: S, classes: K, aspera: A };
 });
 
 /** Keep effects in step with whatever gear is worn and working. */

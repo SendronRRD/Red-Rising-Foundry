@@ -5,6 +5,7 @@ import * as S from "./state.mjs";
 import { setForm } from "./combat.mjs";
 import { playEmp, playHit } from "./fx.mjs";
 import * as K from "./classes.mjs";
+import * as A from "./aspera.mjs";
 import { empActor, reboot, TIERS } from "./emp.mjs";
 
 const PART = "rrCombat";
@@ -44,7 +45,7 @@ function prepare(actor, editable) {
   const left = t => R.timerText(t, now);
   const d = S.defenses(actor);
   const pct = (a, b) => b ? Math.round(Math.clamp(a / b, 0, 1) * 100) : 0;
-  const rr = { editable, isGM: game.user.isGM, classes: K.prepare(actor) };
+  const rr = { editable, isGM: game.user.isGM, classes: K.prepare(actor), aspera: A.prepare(actor) };
 
   if ( d.armor ) {
     const g = S.gearState(actor, d.armor.id);
@@ -73,6 +74,8 @@ function prepare(actor, editable) {
       }))
     };
   }
+
+  if ( S.combatOf(actor) ) rr.reaction = { ready: K.canReact(actor) };
 
   rr.weapons = (actor.itemTypes.weapon ?? []).filter(i => i.system.equipped).map(item => {
     const razor = item.system.activities.has(ACT.whip);
@@ -108,11 +111,19 @@ function prepare(actor, editable) {
 
 /* ---------------------------------------------- */
 
+/** Folded parts somebody opened, so they don't snap shut every time the sheet redraws. */
+const unfolded = new Set();
+
 function activate(sheet, element) {
   const root = element.querySelector(".rr-combat");
   if ( !root || root.dataset.rrBound ) return;
   root.dataset.rrBound = "1";
   const actor = sheet.actor;
+  for ( const fold of root.querySelectorAll("details[data-rr-fold]") ) {
+    const key = `${actor.uuid}:${fold.dataset.rrFold}`;
+    fold.open = unfolded.has(key);
+    fold.addEventListener("toggle", () => fold.open ? unfolded.add(key) : unfolded.delete(key));
+  }
   if ( !sheet.isEditable ) return;
   root.addEventListener("click", event => {
     const button = event.target.closest("[data-rr]");
@@ -133,6 +144,7 @@ async function onClick(actor, button, event) {
   const { rr: action, item: id, act } = button.dataset;
   const item = id ? actor.items.get(id) : null;
   if ( ["pool", "use", "react", "ask"].includes(action) ) return K.click(actor, button.dataset);
+  if ( ["aspera", "asperaPool", "asperaRound"].includes(action) ) return A.click(actor, button.dataset);
   if ( (action === "move") ) return item?.system.activities.get(act)?.use({ event });
   switch ( action ) {
     case "attack": return item.system.activities.get(act)?.use({ event });
@@ -140,14 +152,6 @@ async function onClick(actor, button, event) {
     case "reload":
       await item.update({ "system.uses.spent": 0 });
       return S.say(actor, `<strong>${S.esc(actor.name)}</strong> reloads the ${S.esc(item.name)}.`);
-    case "parry": {
-      const combat = S.combatOf(actor);
-      const used = S.parryBlock(actor) === "Used this round";
-      return actor.update({
-        [`flags.${MOD}.parry.combat`]: used ? null : combat?.id ?? null,
-        [`flags.${MOD}.parry.round`]: used ? null : combat?.round ?? null
-      });
-    }
     case "block": return actor.update({ [`flags.${MOD}.parry.blocked`]: !S.actorFlags(actor).parry?.blocked });
     case "shieldUp": return S.setGear(actor, id, { shield: null, shieldOff: null });
     case "shieldDown":

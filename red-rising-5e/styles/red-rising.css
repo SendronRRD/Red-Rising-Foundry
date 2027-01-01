@@ -78,3 +78,22 @@ button.rr-roll-damage { width: 100%; min-height: 38px; margin-top: 6px; font-siz
 .rr-hit .rr-line-pick span { flex: 1; }
 .rr-hit .rr-line-pick em { font-style: normal; font-weight: bold; }
 .rr-popup button.rr-wide { flex: 1 0 100%; min-height: 34px; }
+
+.rr-combat .rr-aspera { --rr-c: #b08d2e; margin: 0 0 10px; border: 1px solid var(--rr-c); border-radius: 5px; padding: 0 8px; }
+.rr-combat .rr-aspera summary { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; }
+.rr-combat .rr-aspera summary .rr-light { margin-left: auto; font-size: 0.85em; }
+.rr-combat .rr-aspera .rr-fold { font-size: 0.75em; transition: transform 0.15s; }
+.rr-combat .rr-aspera[open] .rr-fold { transform: rotate(90deg); }
+.rr-combat .rr-aspera button.rr-pip { width: 14px; height: 14px; }
+.rr-combat .rr-aspera table { margin: 4px 0; font-size: 0.88em; }
+.rr-combat .rr-aspera th, .rr-combat .rr-aspera td { padding: 3px 6px; text-align: left; vertical-align: middle; }
+.rr-combat .rr-aspera td:first-child, .rr-combat .rr-aspera th:first-child { width: 36px; text-align: center; }
+.rr-combat .rr-aspera td:nth-child(2) { white-space: nowrap; }
+.rr-combat .rr-aspera td button { width: auto; min-height: 24px; height: 24px; padding: 0 10px; line-height: 1; }
+.rr-combat .rr-aspera tr.rr-off { opacity: 0.55; }
+.rr-combat .rr-aspera p { margin: 6px 0; font-size: 0.85em; }
+.rr-combat .rr-aspera p.rr-line { gap: 10px; }
+.rr-combat .rr-aspera p .rr-chip { flex: none; width: auto; }
+.rr-parry-note p { margin: 4px 0; }
+.rr-parry-note button, button.rr-parry-button { width: 100%; min-height: 30px; margin: 4px 0; }
+.rr-pick .form-footer, .rr-pick footer { max-height: 60vh; overflow-y: auto; }

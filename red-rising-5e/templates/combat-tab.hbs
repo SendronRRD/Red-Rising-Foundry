@@ -1,6 +1,27 @@
 <section class="tab rr-combat {{ tab.cssClass }}" data-tab="{{ tab.id }}" data-group="{{ tab.group }}">
 {{#with rr}}
 
+  {{#if aspera}}
+  <details class="rr-aspera" data-rr-fold="aspera">
+    <summary>
+      <i class="fa-solid fa-chevron-right rr-fold" inert></i>
+      <strong>Aspera</strong>
+      <span class="rr-pips">{{#each aspera.pips}}<button type="button" class="rr-pip {{#if on}}rr-full{{/if}}" data-rr="asperaPool" data-set="1" data-n="{{ n }}"
+        aria-label="Set Aspera to {{ n }}" {{ disabled (not ../editable) }}></button>{{/each}}</span>
+      <span class="rr-count">{{ aspera.value }} / {{ aspera.max }}</span>
+      <span class="rr-light {{#if aspera.ready}}rr-on{{/if}}">{{ aspera.status }}</span>
+    </summary>
+    <table>
+      <thead><tr><th>Cost</th><th>Name</th><th>What You Do</th><th></th></tr></thead>
+      <tbody>{{#each aspera.rows}}<tr class="{{#if off}}rr-off{{/if}}"><td>{{ cost }}</td><td><strong>{{ name }}</strong></td><td>{{ what }}</td>
+        <td><button type="button" data-rr="aspera" data-act="{{ key }}" aria-label="Use {{ name }}" {{ disabled (not ../editable) }}>Use</button></td></tr>{{/each}}</tbody>
+    </table>
+    {{#each aspera.notes}}<p><strong>{{ name }}, works:</strong> {{{ works }}}<br><strong>Doesn't:</strong> {{{ waits }}}</p>{{/each}}
+    <p class="rr-line"><span>Once per round, right after another creature's turn ends. 1 back on a short rest, all of it on a long rest.</span>
+      {{#if editable}}<button type="button" class="rr-chip" data-rr="asperaRound">{{#if aspera.used}}Make ready{{else}}Mark used{{/if}}</button>{{/if}}</p>
+  </details>
+  {{/if}}
+
   {{#if classes}}
   {{#each classes.boxes}}
   <fieldset class="rr-box rr-class rr-{{ id }}">
@@ -34,7 +55,7 @@
         <img src="{{ img }}" alt=""><span><strong>{{ name }}</strong><em>{{ takes }}{{#if cost}}, {{ cost }}{{/if}}</em></span></button>
     {{/each}}</div>
     {{/if}}
-    <details class="rr-table"><summary>{{ name }} table</summary>
+    <details class="rr-table" data-rr-fold="table-{{ id }}"><summary>{{ name }} table</summary>
       <table><thead><tr>{{#each table.head}}<th>{{ this }}</th>{{/each}}</tr></thead>
       <tbody>{{#each table.rows}}<tr class="{{#if now}}rr-now{{/if}}">{{#each cells}}<td>{{ this }}</td>{{/each}}</tr>{{/each}}</tbody></table>
     </details>
@@ -42,7 +63,7 @@
   {{/each}}
   {{#if editable}}
   <div class="rr-line rr-react">
-    {{#if classes.reaction}}<button type="button" data-rr="react" class="rr-chip"><span class="rr-light {{#if classes.reaction.ready}}rr-on{{/if}}">Reaction {{#if classes.reaction.ready}}ready{{else}}used{{/if}}</span></button>{{/if}}
+    {{#unless parry}}{{#if reaction}}<button type="button" data-rr="react" class="rr-chip"><span class="rr-light {{#if reaction.ready}}rr-on{{/if}}">Reaction {{#if reaction.ready}}ready{{else}}used{{/if}}</span></button>{{/if}}{{/unless}}
     {{#if classes.asks}}<button type="button" data-rr="ask" class="rr-chip" data-tooltip="Take the Hit, Pain Is a Teacher, Roll Clear and Afterimage">{{#if classes.ask}}Asks about class reactions when hit{{else}}Never asks about class reactions{{/if}}</button>{{/if}}
   </div>
   {{/if}}
@@ -91,12 +112,12 @@
 
   {{#if parry}}
   <fieldset class="rr-box">
-    <legend>Parry</legend>
+    <legend data-tooltip="When a razor hits you, use your reaction and roll your razor with advantage. Match the attacker's roll and you take half damage. Not against criticals.">Parry</legend>
     <div class="rr-line">
       <span class="rr-light {{#if parry.ready}}rr-on{{/if}}">{{#if parry.ready}}Ready{{else}}{{ parry.why }}{{/if}}</span>
       {{#if editable}}
       <span class="rr-buttons">
-        <button type="button" data-rr="parry">Mark used / ready</button>
+        {{#if reaction}}<button type="button" data-rr="react">{{#if reaction.ready}}Use reaction{{else}}Get reaction back{{/if}}</button>{{/if}}
         <button type="button" data-rr="block" data-tooltip="For a Sonic Detonator, Shoulder Check and similar. Click again to clear it.">Block</button>
         <select data-rr="parryMode" aria-label="When a razor hits me">
           {{#each parry.modes}}<option value="{{ value }}" {{#if selected}}selected{{/if}}>{{ label }}</option>{{/each}}

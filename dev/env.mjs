@@ -15,12 +15,12 @@ Math.clamp = (v, a, b) => Math.min(b, Math.max(a, v)); Number.isNumeric = n => n
 
 const hooks = {};
 globalThis.Hooks = {
-  on: (n, f) => { (hooks[n] ??= []).push(f); return 1; }, once: (n, f) => Hooks.on(n, f),
+  on: (n, f) => { (hooks[n] ??= []).push(f); return f; }, off: (n, f) => { hooks[n] = (hooks[n] ?? []).filter(x => x !== f); }, once: (n, f) => Hooks.on(n, f),
   call: (n, ...a) => (hooks[n] ?? []).every(f => f(...a) !== false), callAll: (n, ...a) => { (hooks[n] ?? []).forEach(f => f(...a)); return true; },
   hooks
 };
-globalThis.foundry = { utils: { deepClone: clone, isEmpty: o => !o || !Object.keys(o).length, escapeHTML: s => s, setProperty: (o, k, v) => { const p = k.split("."); while ( p.length > 1 ) o = o[p.shift()] ??= {}; o[p[0]] = v; return true; }, getProperty: (o, k) => k.split(".").reduce((c, p) => c?.[p], o), mergeObject: merge }, applications: { api: { DialogV2: { wait: async () => { log.dialogs++; return dialogAnswer.value; } } } } };
-export const dialogAnswer = { value: true }; export const log = { dialogs: 0, chat: [], notes: [] };
+globalThis.foundry = { utils: { deepClone: clone, isEmpty: o => !o || !Object.keys(o).length, escapeHTML: s => s, setProperty: (o, k, v) => { const p = k.split("."); while ( p.length > 1 ) o = o[p.shift()] ??= {}; o[p[0]] = v; return true; }, getProperty: (o, k) => k.split(".").reduce((c, p) => c?.[p], o), mergeObject: merge }, applications: { api: { DialogV2: { wait: async o => { log.dialogs++; log.asked.push(o); return typeof dialogAnswer.value === "function" ? dialogAnswer.value(o) : dialogAnswer.value; } } } } };
+export const dialogAnswer = { value: true }; export const log = { dialogs: 0, used: [], asked: [], rolls: [], chat: [], notes: [] };
 const settings = {};
 class Coll extends Map { find(f) { for ( const v of this.values() ) if ( f(v) ) return v; } filter(f) { return [...this.values()].filter(f); } some(f) { return this.filter(f).length > 0; } map(f) { return [...this.values()].map(f); } forEach(f) { [...this.values()].forEach(f); } [Symbol.iterator]() { return this.values(); } }
 const gm = { id: "gm", isSelf: true, isGM: true, active: true, name: "GM", targets: new Set() };
@@ -31,6 +31,7 @@ globalThis.game = {
 globalThis.canvas = { tokens: { controlled: [] } };
 globalThis.window = { innerWidth: 1920 }; globalThis.ui = { notifications: { warn: m => log.notes.push(m), info: m => log.notes.push(m) } };
 const uuids = new Map(); globalThis.fromUuidSync = u => uuids.get(u) ?? null; globalThis.fromUuid = async u => uuids.get(u);
+export const parryTotal = { value: 30 }; globalThis.Roll = class { constructor(f) { this.formula = f; } async evaluate() { log.rolls.push(this.formula); this.total = parryTotal.value; return this; } async toMessage(d) { log.chat.push({ ...d, content: d.flavor, flags: {} }); } };
 export const nextDice = []; globalThis.CONFIG = {
   Dice: { randomUniform: () => nextDice.length ? nextDice.shift() : 0.5 }, queries: {},
   DND5E: { healingTypes: { healing: {}, temphp: {}, maximum: {} }, damageTypes: { slashing: { isPhysical: true }, piercing: { isPhysical: true }, bludgeoning: { isPhysical: true }, force: {}, fire: {}, lightning: {}, poison: {} }, damageResistanceTypes: {}, itemProperties: {}, validProperties: { weapon: new Set(), equipment: new Set(), consumable: new Set() }, weaponTypes: {}, weaponTypeMap: {}, weaponProficiencies: {}, weaponProficienciesMap: {}, consumableTypes: {}, currencies: { gp: {} } }
@@ -57,7 +58,7 @@ class BaseActor {
     const d = clone(lib[name]); const actor = this;
     const item = { id: `${name}`, uuid: `${this.uuid}.Item.${name}`, name, img: d.img, type: d.type, flags: d.flags, actor: this, parent: this, documentName: "Item", system: { ...d.system, equipped: true, properties: new Set(d.system.properties), proficiencyMultiplier: prof, isArmor: ["light", "medium", "heavy", "shield"].includes(d.system.type.value), uses: { ...d.system.uses, max: d.system.uses.max, value: +d.system.uses.max - d.system.uses.spent } },
       async update(u) { merge(item, expand(u)); actor.prep(); Hooks.callAll("updateItem", item, expand(u), {}, "gm"); } };
-    item.system.activities = new Coll(Object.entries(d.system.activities).map(([k, a]) => [k, { ...a, id: k, canUse: true, item, actor, labels: { damages: (a.damage?.parts?.length ? a.damage.parts : [d.system.damage?.base]).filter(p => p?.number).map(p => ({ formula: `${p.number}d${p.denomination}` })) } }]));
+    item.system.activities = new Coll(Object.entries(d.system.activities).map(([k, a]) => [k, { ...a, id: k, canUse: true, item, actor, getAttackData: () => ({ parts: ["5"], data: {} }), use: async function() { log.used.push(`${item.name}:${a.name ?? k}`); return true; }, labels: { damages: (a.damage?.parts?.length ? a.damage.parts : [d.system.damage?.base]).filter(p => p?.number).map(p => ({ formula: `${p.number}d${p.denomination}` })) } }]));
     this.items.set(item.id, item); uuids.set(item.uuid, item); return item;
   }
   /** Give this character a class at a level, with every feature the advancement grants. */
@@ -96,6 +97,13 @@ export const Actor = Real(BaseActor);
 export function fight(...actors) { const c = { id: "fight", started: true, round: 1, turn: 0, combatants: actors.map(actor => ({ actor })), turns: actors.map(actor => ({ actor })) }; game.combats.length = 0; game.combats.push(c); game.combat = c; return c; }
 export async function go(c, round, turn) { Object.assign(c, { round, turn }); Hooks.callAll("updateCombat", c, { round, turn }); await settle(); }
 export const settle = async () => { for ( let i = 0; i < 30; i++ ) await new Promise(r => setImmediate(r)); };
+/** An attack roll in chat that hit somebody. */
+export function attackMessage(attacker, weapon, act, target, { total = 20, critical = false, flags = {} } = {}) {
+  const id = `attack${game.messages.size}x${Math.random()}`, activity = attacker.items.get(weapon).system.activities.get(act);
+  const m = { id, type: "attack", flags: { "red-rising-5e": flags }, rolls: [{ total, isCritical: critical }], getAssociatedActivity: () => activity, system: { evaluatedTargets: [{ actor: target.uuid, name: target.name, isMiss: false }], toObject: () => ({ targets: [target.uuid] }) },
+    async update(u) { merge(m, expand(u)); Hooks.callAll("updateChatMessage", m); }, async setFlag(s, k, v) { return m.update({ [`flags.${s}.${k}`]: v }); } };
+  game.messages.set(id, m); return m;
+}
 /** Roll damage the way an attack card does, through the module's own hooks. */
 export function damageMessage(attacker, weapon, act, dice, { critical = false } = {}) {
   const item = attacker.items.get(weapon), activity = item.system.activities.get(act), config = { subject: activity, isCritical: critical, rolls: [] }, message = { data: {} }, dialog = {};

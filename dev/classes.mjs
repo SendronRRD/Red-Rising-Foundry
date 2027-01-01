@@ -160,6 +160,11 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
   const scale = (uid, name, identifier, steps) => { const dice = Object.values(steps).some(v => /d/.test(v)); const s = {}; for ( const [l, v] of Object.entries(steps) ) s[l] = dice ? { number: +v.split("d")[0], faces: +v.split("d")[1], modifiers: [] } : { value: +String(v).replace("+", "") }; return adv(id(uid), "ScaleValue", { name, configuration: { identifier, type: dice ? "dice" : "number", distance: { units: "" }, scale: s } }); };
   const wrap = list => Object.fromEntries(list.map(a => [a._id, a]));
 
+  // "Aspera and Your Class" from Chapter 5
+  const calls = {};
+  for ( const l of all.slice(all.indexOf("## Aspera and Your Class")).filter(l => l.startsWith("| **")) ) {
+    const [who, works, not] = cells(l); calls[who.replaceAll("*", "").toLowerCase()] ??= { works: inline(works), waits: inline(not) };
+  }
   const classes = [], paths = [], features = [], folders = [];
   for ( const [cls, Name] of Object.entries({ berserker: "Berserker", zephyr: "Zephyr", nemesis: "Nemesis", orion: "Orion", archon: "Archon" }) ) {
     const main = big[Name], sub = parts(main, "###"), intro = [];
@@ -193,7 +198,7 @@ export function buildClasses({ text, id, slug, stats, MOD, activity, save, part 
     classes.push(item(Name, "class", IMG[cls], `class:${cls}`, {
       description: { value: `${html(intro)}<p><strong>Equipment:</strong> ${facts.Equipment}</p>`, chat: "" }, identifier: cls, levels: 1, advancement: wrap(advs), startingEquipment: [], wealth: "",
       spellcasting: { progression: "none", ability: "", preparation: { formula: "" } }, primaryAbility: { value: key, all: false }, hd: { denomination: facts["Hit Dice"].match(/d\d+/)[0], spent: 0, additional: "" }, properties: []
-    }, { table: { head, rows: body } }));
+    }, { table: { head, rows: body }, aspera: calls[cls] ?? (() => { throw new Error(`${Name}: no Aspera row`); })() }));
 
     const psec = parts(big[`${Name} Paths`], "###");
     for ( const [path, ls] of Object.entries(psec) ) {

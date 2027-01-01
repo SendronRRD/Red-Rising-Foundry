@@ -2,6 +2,7 @@
 import { MOD, ACT } from "./const.mjs";
 import * as R from "./rules.mjs";
 import * as S from "./state.mjs";
+import * as A from "./aspera.mjs";
 import { CLASS_ICON, iconFor } from "./icons.mjs";
 
 export const CLASSES = ["berserker", "zephyr", "nemesis", "orion", "archon"];
@@ -117,7 +118,7 @@ export function kindOf(activity, mode) {
   if ( S.itemFlags(activity.item).gun ) return "ranged";
   return activity.attack?.type?.value === "ranged" ? "ranged" : "melee";
 }
-const formUsed = a => S.hasProp(a.item, "rrRazor") ? (a.id === ACT.whip ? "whip" : "blade") : null;
+export const formUsed = a => S.hasProp(a.item, "rrRazor") ? (a.id === ACT.whip ? "whip" : "blade") : null;
 const isRifle = item => !!S.itemFlags(item).gun && S.hasProp(item, "two");
 const beadOn = (c, target) => target ? c.beads.find(b => b.uuid === target.uuid) : null;
 
@@ -131,7 +132,8 @@ export function attackFacts(actor, activity, target) {
   return {
     hidden, ambush: has(actor, "nemesis/ambush") && !!target && (hidden || !hasActed(target)),
     heart: gun && bead && (c.armed.heartshot || breath) ? { points: bead.points, faces: breath ? 12 : 10 } : null,
-    breath, seam: !!c.armed.seam && (formUsed(activity) === "blade"), snap: !!c.armed.snap && (formUsed(activity) === "whip")
+    breath, seam: !!c.armed.seam && (formUsed(activity) === "blade"), snap: !!c.armed.snap && (formUsed(activity) === "whip"),
+    aspera: A.acting(actor)
   };
 }
 
@@ -155,6 +157,7 @@ export function onPreAttack(config, targets) {
   }
   if ( (kind === "melee") && isAllIn(actor) && (c.allIn.turn === turnKey(actor)) ) options.advantage = true;
   if ( target && isAllIn(target) ) options.advantage = true;
+  if ( A.isHelped(actor) ) options.advantage = true;
   for ( const t of targets ?? [] ) {
     const them = resolve(t);
     if ( !them || (t.ac === null) ) continue;
@@ -169,7 +172,10 @@ export const resolve = t => fromUuidSync(t.token ?? "", { strict: false })?.acto
 /** Things an attack uses up whether or not it hits. */
 export async function afterAttack(activity, facts, target) {
   const actor = activity.actor;
-  if ( !facts || !CLASSES.some(k => levelIn(actor, k)) ) return;
+  if ( !facts ) return;
+  if ( facts.aspera ) await A.set(actor, { now: null });
+  await A.clearHelp(actor);
+  if ( !CLASSES.some(k => levelIn(actor, k)) ) return;
   const c = get(actor);
   const updates = {};
   if ( S.combatOf(actor) ) updates.turn = { ...turnOf(actor), attacked: true };
@@ -186,12 +192,11 @@ export async function afterAttack(activity, facts, target) {
 /* ---------------------------------------------- */
 
 /** Cadence Moves cost less against a Duelist's opponent, and for the first spend each turn at 18th level. */
-export function cadenceCost(actor, base, target, fixed = false) {
-  if ( fixed ) return base;
+export function cadenceCost(actor, base, target, aspera = A.acting(actor)) {
   const c = get(actor);
   let cost = base;
   if ( c.foe && target && (c.foe.uuid === target.uuid) && has(actor, "duelist-of-the-bleeding-place/declare") ) cost--;
-  if ( has(actor, "zephyr/storm-rhythm") && !turnOf(actor).spent ) cost--;
+  if ( has(actor, "zephyr/storm-rhythm") && !aspera && !turnOf(actor).spent ) cost--;
   return Math.max(1, cost);
 }
 
@@ -210,7 +215,7 @@ function struck(target, by, { since, round }) {
  * Everything a weapon hit does for the attacker's class. Changes nothing by itself.
  * `picks` holds what the player ticked or unticked in the damage window.
  */
-export function plan(activity, { target = null, critical = false, facts = null, mode = null, ability = null, picks = {} } = {}) {
+export function plan(activity, { target = null, critical = false, facts = null, mode = null, ability = null, parried = false, picks = {} } = {}) {
   const out = { lines: [], rolls: [], parts: [], crit: critical, critDice: 0, hit: {}, state: {}, spend: [], target: target?.uuid ?? null };
   const actor = activity?.actor;
   if ( !isWeapon(activity) || !actor || !S.usable(actor) ) return out;
@@ -243,7 +248,7 @@ export function plan(activity, { target = null, critical = false, facts = null, 
         momentum = 0; out.crit = true;
       }
     }
-    const gap = cadenceCost(actor, 4, target);
+    const gap = cadenceCost(actor, 4, target, !!facts.aspera);
     if ( form && has(actor, "zephyr/cadence-moves") && (cadence >= gap) ) {
       if ( line("gap", `Through the Gap: spend ${gap} Cadence to make it a critical`, { on: false }) ) {
         cadence -= gap; out.crit = true; turn.spent = true; out.readBlade = true;
@@ -258,7 +263,7 @@ export function plan(activity, { target = null, critical = false, facts = null, 
   }
 
   /* ---- Berserker ---- */
-  if ( form && momentum && has(actor, "helldiver/bore-through") ) {
+  if ( form && momentum && !parried && has(actor, "helldiver/bore-through") ) {
     if ( line("unparried", "Bore Through: spend 1 Momentum so it can't be Parried", { on: false }) ) { momentum--; out.hit.noParry = true; }
   }
   if ( (kind === "melee") && has(actor, "berserker/momentum") ) {
@@ -300,12 +305,12 @@ export function plan(activity, { target = null, critical = false, facts = null, 
       const pin = turn.pins.find(p => p.uuid === target.uuid);
       if ( pin ) { line("pins", "Pinpricks", { dice: `${pin.n}d6`, type: "piercing" }); pin.n++; } else turn.pins.push({ uuid: target.uuid, n: 1 });
     }
-    if ( target && has(actor, "lashmaster/weeping-lash") ) {
+    if ( target && !facts.aspera && has(actor, "lashmaster/weeping-lash") ) {
       if ( form === "whip" ) turn.weep = target.uuid;
       else if ( (turn.weep === target.uuid) && !turn.once.includes("weep") && line("weep", "Weeping Lash", { dice: "2d8" }) ) turn.once.push("weep");
     }
     if ( out.crit && (form === "blade") && has(actor, "venusian-rapier/the-killing-thrust") && !turn.once.includes("thrust") ) {
-      const cost = cadenceCost(actor, 3, target);
+      const cost = cadenceCost(actor, 3, target, !!facts.aspera);
       if ( (cadence >= cost) && line("thrust", `The Killing Thrust: spend ${cost} Cadence`, { on: false, dice: "4d10", type: "piercing" }) ) {
         cadence -= cost; turn.once.push("thrust"); turn.spent = true; out.readBlade = true;
       }
@@ -326,7 +331,7 @@ export function plan(activity, { target = null, critical = false, facts = null, 
       && struck(target, sides(actor).allies, { since: c.lastTurn });
     const both = has(actor, "nemesis/both-hands-dirty");
     const open = both ? !turn.cross.includes(kind) : !turn.cross.length;
-    if ( open && ((c.prime === kind) || wolf) ) {
+    if ( mine && open && ((c.prime === kind) || wolf) ) {
       let n = scaleDice(actor, "nemesis", "crossfire") || 1;
       if ( turn.cross.length ) n = 2;
       const times = (ambush ? 2 : 1) + (ambush && c.still && has(actor, "umbra/breathless-wait") ? 1 : 0);
@@ -363,7 +368,7 @@ export function plan(activity, { target = null, critical = false, facts = null, 
   if ( flag ) line("standard", "Take the Standard", { flat: mod(flag, "cha") });
   if ( target ) {
     const legate = [actor, ...allies].find(a => has(a, "legate/hammer-and-anvil"));
-    if ( legate && struck(target, allies, { round: true }) && !turnOf(legate).once.includes("hammer") ) {
+    if ( legate && !(facts.aspera && (legate === actor)) && struck(target, allies, { round: true }) && !turnOf(legate).once.includes("hammer") ) {
       if ( line("hammer", "Hammer and Anvil", { dice: "2d8" }) && (legate === actor) ) turn.once.push("hammer");
     }
   }
@@ -596,6 +601,10 @@ export function onPreUse(activity) {
     ui.notifications.warn(`${activity.name} needs at least 1 Bead point.`);
     return false;
   }
+  if ( (activity.item.flags[MOD].feature === "fever-cloud/touch-of-winter") && !isMyTurn(actor) ) {
+    ui.notifications.warn("Touch of Winter only works on your own turn.");
+    return false;
+  }
   if ( f.do === "allIn" ) {
     const why = !S.combatOf(actor) ? "All In needs a fight. Start the combat tracker first."
       : !isMyTurn(actor) ? "You can only go All In on your own turn."
@@ -604,7 +613,7 @@ export function onPreUse(activity) {
   }
   if ( f.do === "drill" ) {
     const why = !drillWeapon(actor) ? "Equip a melee weapon to Spin the Drill."
-      : !isMyTurn(actor) ? "You can only Spin the Drill on your own turn."
+      : !isMyTurn(actor) && !A.acting(actor) ? "Off your turn, Spin the Drill takes 2 Aspera. Use it from the Aspera table."
       : turnOf(actor).once.includes("drill") ? "You already used Spin the Drill this turn." : null;
     if ( why ) { ui.notifications.warn(why); return false; }
   }
@@ -635,7 +644,8 @@ export async function onPostUse(activity) {
     const from = beadOn(c, target)?.points >= cost.bead ? beadOn(c, target) : c.beads.reduce((a, b) => b.points > a.points ? b : a);
     u.beads = c.beads.map(b => b === from ? { ...b, points: b.points - cost.bead } : b);
   }
-  for ( const [k, n] of Object.entries(f.gain ?? {}) ) u[k] = Math.min(poolMax(actor, k), (u[k] ?? c[k]) + n);
+  // Momentum only builds on your own turn, even from a Dose
+  for ( const [k, n] of Object.entries(f.gain ?? {}) ) if ( (k !== "momentum") || !A.acting(actor) ) u[k] = Math.min(poolMax(actor, k), (u[k] ?? c[k]) + n);
   if ( activity.activation?.type === "reaction" ) u.react = c.react + 1;
 
   switch ( f.do ) {
@@ -684,11 +694,11 @@ export async function onPostUse(activity) {
 }
 
 /** Ask the GM's game to change something this player doesn't own. */
-export function askGM(query, data) {
+export function askGM(query, data, seconds = 20) {
   const gm = game.users.activeGM;
   if ( !gm ) return ui.notifications.warn("A GM has to be logged in for that.");
   if ( gm.isSelf ) return CONFIG.queries[`${MOD}.${query}`](data);
-  return gm.query(`${MOD}.${query}`, data, { timeout: 20000 });
+  return gm.query(`${MOD}.${query}`, data, { timeout: seconds * 1000 });
 }
 
 /* ---------------------------------------------- */
@@ -741,11 +751,14 @@ async function endTurn(combat, was) {
   if ( Object.keys(u).length ) await set(actor, u);
 }
 
-async function startTurn(actor) {
-  if ( !actor || !CLASSES.some(k => levelIn(actor, k)) ) return;
+async function startTurn(actor, combat) {
+  if ( !actor ) return;
+  // Everybody has a reaction, and a Parry takes it, so this isn't only for people with a class
   const c = get(actor);
   const u = {};
   if ( c.react || c.snaps ) Object.assign(u, { react: 0, snaps: 0 });
+  await A.startTurn(actor, Array.from(combat.combatants, x => x.actor).filter(Boolean));
+  if ( !CLASSES.some(k => levelIn(actor, k)) ) return Object.keys(u).length ? set(actor, u) : null;
   if ( c.allIn ) u.allIn = null;
   // Unbroken: never start a turn in a fight with less than 2
   if ( (c.momentum < 2) && has(actor, "berserker/unbroken") ) u.momentum = 2;
@@ -759,7 +772,9 @@ async function startTurn(actor) {
 async function startFight(combat) {
   for ( const x of combat.combatants ) {
     const actor = x.actor;
-    if ( !actor || !CLASSES.some(k => levelIn(actor, k)) ) continue;
+    if ( !actor ) continue;
+    await A.reset(actor);
+    if ( !CLASSES.some(k => levelIn(actor, k)) ) { if ( get(actor).react ) await set(actor, { react: 0, snaps: 0 }); continue; }
     const u = { ...CLEAR };
     if ( has(actor, "zephyr/the-west-wind") ) u.cadence = poolMax(actor, "cadence");
     const first = combat.turns[0]?.actor?.uuid === actor.uuid;
@@ -791,17 +806,23 @@ export function onTurn(combat) {
   const was = seen.get(combat.id);
   remember(combat);
   const now = seen.get(combat.id);
-  if ( !was?.round ) return run(async () => { await startFight(combat); await startTurn(now.actor); });
+  if ( !was?.round ) return run(async () => { await startFight(combat); await startTurn(now.actor, combat); });
   // Stepping back in the tracker fixes a mistake. It doesn't end anybody's turn.
   if ( R.tick(now.round, now.turn) <= R.tick(was.round, was.turn) ) return queue;
-  return run(async () => { await endTurn(combat, was); await startTurn(now.actor); });
+  return run(async () => { await endTurn(combat, was); await startTurn(now.actor, combat); });
 }
 
 export function onEnd(combat) {
   seen.delete(combat.id);
   if ( !S.isActive() ) return queue;
-  const list = Array.from(combat.combatants, c => c.actor).filter(a => a && CLASSES.some(k => levelIn(a, k)));
-  return run(async () => { for ( const a of list ) await set(a, CLEAR); });
+  const list = Array.from(combat.combatants, c => c.actor).filter(Boolean);
+  return run(async () => {
+    for ( const a of list ) {
+      await A.reset(a);
+      if ( CLASSES.some(k => levelIn(a, k)) ) await set(a, CLEAR);
+      else if ( get(a).react ) await set(a, { react: 0, snaps: 0 });
+    }
+  });
 }
 
 export function onReady() { for ( const c of game.combats ) if ( c.started ) remember(c); }
@@ -813,7 +834,7 @@ export async function breakRhythm(actor) {
 }
 
 export async function onRest(actor) {
-  if ( !CLASSES.some(k => levelIn(actor, k)) ) return;
+  if ( !CLASSES.some(k => levelIn(actor, k)) ) return get(actor).react ? set(actor, { react: 0, snaps: 0 }) : null;
   await set(actor, { ...CLEAR, downs: 0, chant: null, standard: null });
 }
 
@@ -916,8 +937,10 @@ export async function syncWithBook(actor) {
     if ( !fresh ) continue;
     const level = levelIn(actor, item.type === "class" ? item.system.identifier : item.system.classIdentifier);
     const data = fresh.toObject();
-    const table = data.flags?.[MOD]?.table;
-    if ( table && (JSON.stringify(table) !== JSON.stringify(S.itemFlags(item).table)) ) await item.update({ [`flags.${MOD}.table`]: table });
+    for ( const key of ["table", "aspera"] ) {
+      const now = data.flags?.[MOD]?.[key];
+      if ( now && (JSON.stringify(now) !== JSON.stringify(S.itemFlags(item)[key])) ) await item.update({ [`flags.${MOD}.${key}`]: now });
+    }
     for ( const grant of Object.values(data.system.advancement).filter(a => a.type === "ItemGrant") ) {
       const mine = item.system.advancement.get(grant._id);
       if ( !mine ) continue;
@@ -947,6 +970,19 @@ export async function syncWithBook(actor) {
 /* ---------------------------------------------- */
 /*  The class box on the Combat tab               */
 /* ---------------------------------------------- */
+
+/** "3 Momentum", or nothing for a free move. */
+export function priceText(activity) {
+  const [key, n] = Object.entries(costOf(activity))[0] ?? [];
+  return n ? `${n} ${key === "rig" ? "Rig" : key === "orders" ? "Order" : need[key]}` : "";
+}
+/** Does this character have the points and uses for it right now? */
+export function canPay(activity) {
+  if ( Object.entries(costOf(activity)).some(([key, n]) => stock(activity.actor, key) < n) ) return false;
+  if ( ["heartshot", "oneBreath"].includes(S.itemFlags(activity).do) && !stock(activity.actor, "bead") ) return false;
+  const u = activity.item.system.uses;
+  return !((activity.consumption?.targets?.length ?? 0) && (Number(u?.max) > 0) && (u.value <= 0));
+}
 
 const TAKES = { bonus: "Bonus action", action: "Action", reaction: "Reaction", special: "No action" };
 
@@ -989,13 +1025,9 @@ export function prepare(actor) {
       const u = item.system.uses;
       if ( Number(u?.max) ) box.uses.push({ id: item.id, name: item.name, value: u.value, max: Number(u.max), empty: u.value <= 0 });
       for ( const a of item.system.activities ?? [] ) {
-        const cost = costOf(a);
-        const [key, n] = Object.entries(cost)[0] ?? [];
-        const own = (a.consumption?.targets?.length ?? 0) && (Number(u?.max) > 0);
         box.moves.push({
           item: item.id, act: a.id, name: a.name, img: iconFor(id, S.itemFlags(item).feature, a.name) ?? item.img, text: a.description?.chatFlavor ?? "", takes: TAKES[a.activation?.type] ?? "",
-          cost: n ? `${n} ${key === "rig" ? "Rig" : key === "orders" ? "Order" : need[key]}` : "",
-          off: (key && (stock(actor, key) < n)) || (own && (u.value <= 0))
+          cost: priceText(a), off: !canPay(a)
         });
       }
     }
@@ -1003,7 +1035,7 @@ export function prepare(actor) {
     box.table = { head, rows: rows.map((cells, i) => ({ cells, now: (i + 1) === level })) };
     boxes.push(box);
   }
-  return boxes.length ? { boxes, reaction: S.combatOf(actor) ? { ready: canReact(actor) } : null, ask: c.ask, asks: ["berserker", "zephyr", "orion"].some(k => levelIn(actor, k)) } : null;
+  return boxes.length ? { boxes, ask: c.ask, asks: ["berserker", "zephyr", "orion"].some(k => levelIn(actor, k)) } : null;
 }
 
 /** The buttons in the class box. */

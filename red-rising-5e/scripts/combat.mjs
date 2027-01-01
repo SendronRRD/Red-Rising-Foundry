@@ -129,7 +129,8 @@ function onPreDamage(config, dialog, message) {
   if ( isWeaponAttack(activity) && activity.actor ) {
     const p = K.plan(activity, {
       target: config.rrTarget ? fromUuidSync(config.rrTarget, { strict: false }) : K.targetActor(), critical: !!config.isCritical,
-      facts: attack?.flags?.[MOD]?.facts, mode: config.attackMode, ability: config.ability, picks: config.rrPicks ?? {}
+      facts: attack?.flags?.[MOD]?.facts, mode: config.attackMode, ability: config.ability, picks: config.rrPicks ?? {},
+      parried: parryTried(attack)
     });
     if ( p.crit ) config.isCritical = true;
     K.addToRoll(config, p, config.rolls?.[0]?.data);
@@ -139,11 +140,11 @@ function onPreDamage(config, dialog, message) {
     message.data ??= {};
     foundry.utils.setProperty(message, `data.flags.${MOD}.extra`, p.hit);
   }
-  // Spin the Drill hits with whatever melee weapon is in hand. It's a save, so nobody can Parry it.
+  // Spin the Drill hits with whatever melee weapon is in hand. It's a save, not an attack, so nobody can Parry it.
   const drill = (S.itemFlags(activity).do === "drill") && activity.actor ? K.drillWeapon(activity.actor) : null;
   if ( drill ) waiting.set(activity.uuid ?? activity.id, K.rollDrill(config, drill));
   const hit = hitFrom(drill?.attack ?? activity, config.ammunition, !!config.isCritical);
-  if ( drill ) Object.assign(hit, { attack: false, noParry: true });
+  if ( drill ) hit.attack = false;
   hit.kind = hit.attack ? K.kindOf(activity, config.attackMode) : null;
   Object.assign(hit, message.data?.flags?.[MOD]?.extra ?? {});
   const linked = !!message.data?.flags?.[MOD]?.attackId;
@@ -196,7 +197,8 @@ function onCalculate(actor, damages, options) {
   const hit = hitOf(options);
   const before = Math.trunc(parts.reduce((t, d) => t + d.value, 0));
   const target = S.defenses(actor);
-  const result = R.soak({ parts, hit, target, parry: options.rrParry === true, guard: { ...K.guard(actor), halve: ["take", "clear"].includes(options.rrAnswer) } });
+  const parry = options.rrParry ??= didParry(options, actor);
+  const result = R.soak({ parts, hit, target, parry, guard: { ...K.guard(actor), halve: ["take", "clear"].includes(options.rrAnswer) } });
   damages.amount += result.hp - before;
   options.rr = { result, hit, target, parts };
 }
@@ -210,13 +212,12 @@ function onPreApply(actor, amount, updates, options) {
   if ( !rr || skip(actor, options) ) return;
   const { hit, result, target } = rr;
 
-  // Parry comes first. Stop here, ask, then apply the same damage again with the answer.
-  const canParry = hit.razor && !hit.noParry && !S.parryBlock(actor);
+  // A Parry was settled before the damage roll. Class reactions come now: stop, ask, then apply the same damage again.
   const reactions = options.rrAnswer === undefined ? K.defenses(actor, hit) : [];
-  if ( (options.rrParry === undefined) && (canParry || reactions.length) ) {
-    askDefense(actor, rr, canParry, reactions).then(({ parry, use }) => (use === "after") ? K.afterimage(actor) : actor.applyDamage(options.rrDamages, {
-      ...options, rrParry: parry, rrAnswer: use ?? null, rr: undefined, rrDamages: undefined, rrHit: hit
-    })).catch(err => console.error(`${MOD} | Parry failed`, err));
+  if ( reactions.length ) {
+    askDefense(actor, rr, reactions).then(use => (use === "after") ? K.afterimage(actor) : actor.applyDamage(options.rrDamages, {
+      ...options, rrAnswer: use ?? null, rr: undefined, rrDamages: undefined, rrHit: hit
+    })).catch(err => console.error(`${MOD} | Reaction failed`, err));
     return false;
   }
 
@@ -269,11 +270,6 @@ function onPreApply(actor, amount, updates, options) {
   }
   if ( id ) Object.assign(updates, S.gearUpdate(id, gear));
 
-  if ( options.rrParry ) {
-    const combat = S.combatOf(actor);
-    updates[`flags.${MOD}.parry.combat`] = combat?.id ?? null;
-    updates[`flags.${MOD}.parry.round`] = combat?.round ?? null;
-  }
   rr.notes = notes;
 }
 
@@ -330,40 +326,111 @@ async function damageCard(actor, rr) {
   if ( r.hull ) row("Hull", `&minus;${r.hull} <em>(${r.hullLeft}/${target.hullMax} left)</em>`);
   if ( r.tough ) row("Toughness", `&minus;${r.tough}`);
   if ( r.halved ) row(rr.answer === "clear" ? "Roll Clear" : "Take the Hit", `&minus;${r.halved}`);
-  // Worked out now, while the shield and armor are still known, and given back if they press Parry
-  let parry = null;
-  if ( hit.razor && !hit.noParry && !r.parried && (S.parryMode(actor) === "never") && !S.parryBlock(actor) ) {
-    const then = R.soak({ parts: rr.parts, hit, target, parry: true, guard: { ...K.guard(actor), halve: !!r.halved } });
-    const back = { hp: r.hp - then.hp, shield: (rr.shieldNow > 0) ? Math.max(0, then.shieldLeft - r.shieldLeft) : 0 };
-    if ( back.hp || back.shield ) parry = back;
-  }
   const holders = r.hp > 0 ? K.holders(actor) : [];
   const html = `<h4>${S.esc(actor.name)} loses ${r.hp} hit points</h4>
     <ul class="rr-math">${rows.join("")}</ul>
     ${rr.notes.map(n => `<p>${n}.</p>`).join("")}
-    ${parry ? `<button type="button" data-rr-parry hidden><i class="fa-solid fa-swords" inert></i> Parry (${parry.hp ? `take ${parry.hp} less` : `shield keeps ${parry.shield}`})</button>` : ""}
     ${holders.map(h => `<button type="button" data-rr-hold="${h.uuid}" hidden>${S.esc(h.name)}: Hold the Line (&minus;${Math.min(r.hp, h.amount)})</button>`).join("")}
     <button type="button" data-rr-undo hidden><i class="fa-solid fa-rotate-left" inert></i> Undo</button>`;
-  return S.say(actor, html, { undo: { uuid: actor.uuid, before: rr.before }, lost: r.hp, ...(parry ? { parry } : {}) });
+  return S.say(actor, html, { undo: { uuid: actor.uuid, before: rr.before }, lost: r.hp });
 }
 
 /* ---------------------------------------------- */
-/*  Asking about Parry                            */
+/*  Parry                                         */
 /* ---------------------------------------------- */
 
-async function askParry(actor, { hit, result, target, parts }) {
-  const mode = S.parryMode(actor);
-  if ( mode !== "ask" ) return mode === "always";
-  const parried = R.soak({ parts, hit, target, parry: true });
-  const data = { uuid: actor.uuid, name: actor.name, now: result.hp, then: parried.hp };
-  return askOwner(actor, data, false);
+const slot = actor => actor.uuid.replaceAll(".", "-");
+const resultOf = (message, actor) => message?.flags?.[MOD]?.parry?.[slot(actor)] ?? null;
+const parryTried = message => !foundry.utils.isEmpty(message?.flags?.[MOD]?.parry ?? {});
+const damageRolled = message => game.messages.some(m => (m.type === "damage") && (m.flags?.[MOD]?.attackId === message.id));
+
+/** Did this actor Parry the attack that caused this damage? */
+function didParry(options, actor) {
+  const damage = options.originatingMessage ?? options.origin;
+  return resultOf(game.messages.get(damage?.flags?.[MOD]?.attackId), actor)?.won === true;
 }
+
+/** An attack nobody rolled damage for shouldn't offer a Parry forever. */
+const isOld = message => !!message.timestamp && ((Date.now() - message.timestamp) > 600000);
+
+/** Who this attack hit that could still Parry it. */
+function parriers(message) {
+  const activity = message.getAssociatedActivity?.();
+  const f = message.flags?.[MOD] ?? {};
+  if ( !isWeaponAttack(activity) || !S.hasProp(activity.item, "rrRazor") || message.rolls?.[0]?.isCritical || f.noParry || isOld(message) || damageRolled(message) ) return [];
+  return (message.system.evaluatedTargets ?? []).filter(t => !t.isMiss).map(t => K.resolve(t))
+    .filter(actor => actor && !resultOf(message, actor) && !S.parryBlock(actor));
+}
+
+/** GM side. Ask first if the player wants to be asked, then roll it. Returns whether a Parry was rolled. */
+export async function startParry({ message: id, target, ask = false }) {
+  const message = game.messages.get(id);
+  const actor = await fromUuid(target);
+  const ready = () => !!message && parriers(message).some(a => a.uuid === actor?.uuid);
+  const late = () => { ui.notifications.warn(`It's too late for ${actor?.name ?? "them"} to Parry that.`); return false; };
+  if ( !ready() ) return ask ? false : late();
+  if ( ask && (S.parryMode(actor) === "ask") ) {
+    const attacker = message.getAssociatedActivity().actor;
+    const yes = await askOwner(actor, { name: actor.name, by: attacker?.name ?? "A razor", total: message.rolls[0].total }, false);
+    if ( yes !== true ) return false;
+    if ( !ready() ) return late();
+  }
+  await rollParry(message, actor);
+  return true;
+}
+
+const SHAKY = ["poisoned", "frightened", "prone", "restrained", "blinded", "blind"];
+async function rollParry(message, actor) {
+  const razor = S.razorsOf(actor).find(i => (i.system.proficiencyMultiplier ?? 0) >= 1);
+  const attack = razor.system.activities.get(ACT.blade) ?? razor.system.activities.find(a => a.type === "attack");
+  const { parts, data } = attack.getAttackData({});
+  // A Parry has advantage, so anything that gives disadvantage on attacks evens it out to a single die
+  const shaky = SHAKY.some(s => actor.statuses.has(s));
+  const roll = await new Roll([shaky ? "1d20" : "2d20kh", ...parts].join(" + "), data).evaluate();
+  const against = message.rolls[0].total;
+  const won = roll.total >= against;
+  // The reaction is gone either way
+  await K.set(actor, { react: K.get(actor).react + 1 });
+  await message.update({ [`flags.${MOD}.parry.${slot(actor)}`]: { name: actor.name, total: roll.total, against, won } });
+  await roll.toMessage({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    flavor: `${actor.name} Parries: ${roll.total} against ${against}. ${won ? "Half damage." : "It gets through."}`,
+    ...(actor.hasPlayerOwner ? {} : { whisper: game.users.filter(u => u.isGM).map(u => u.id) })
+  });
+}
+
+const parryText = p => `<strong>${S.esc(p.name)}</strong> ${p.won ? "Parries" : "fails to Parry"}: ${p.total} against ${p.against}.${p.won ? " Half damage." : ""}`;
+
+/** A Parry button on the attack roll, for whoever was hit, and how it went afterward. */
+function addParry(message, html) {
+  if ( message.type !== "attack" ) return;
+  const box = html.querySelector(".message-content") ?? html;
+  for ( const p of Object.values(message.flags?.[MOD]?.parry ?? {}) ) {
+    const note = document.createElement("p");
+    note.className = "rr-applied";
+    note.innerHTML = parryText(p);
+    box.append(note);
+  }
+  for ( const actor of parriers(message) ) {
+    if ( !actor.isOwner ) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "rr-parry-button";
+    button.innerHTML = `<i class="fa-solid fa-shield-halved" inert></i> Parry with ${S.esc(actor.name)} (reaction)`;
+    button.addEventListener("click", () => { button.disabled = true; K.askGM("startParry", { message: message.id, target: actor.uuid }); });
+    box.append(button);
+  }
+}
+
+/* ---------------------------------------------- */
+/*  Asking the player who got hit                 */
+/* ---------------------------------------------- */
 
 /** Put the question to whoever plays this character. */
 async function askOwner(actor, data, none) {
   const owner = game.users.find(u => u.active && !u.isGM && (u.character?.uuid === actor.uuid))
     ?? game.users.find(u => u.active && !u.isGM && actor.testUserPermission(u, "OWNER"));
-  if ( !owner || owner.isSelf ) return parryDialog(data);
+  if ( !owner || owner.isSelf ) return hitDialog(data);
   try {
     return (await owner.query(`${MOD}.parry`, data, { timeout: S.setting("parryTimeout") * 1000 })) ?? none;
   } catch {
@@ -375,40 +442,33 @@ async function askOwner(actor, data, none) {
 /** Left of center, so the window doesn't cover the fight. */
 const leftSide = width => Math.max(20, Math.round((window.innerWidth - width) / 4));
 
-/** Parry, and any class reaction that could help. */
-async function askDefense(actor, rr, canParry, reactions) {
-  if ( !reactions.length ) return { parry: await askParry(actor, rr), use: null };
+/** Class reactions that could help against this damage. Returns the one they picked, or null. */
+async function askDefense(actor, rr, reactions) {
   const { hit, result, target, parts } = rr;
-  const mode = S.parryMode(actor);
-  const worth = (parry, r) => r?.dodge ? 0 : R.soak({ parts, hit, target, parry, guard: { ...K.guard(actor), halve: !!r?.halve } }).hp;
-  const always = canParry && (mode === "always");
-  const options = [];
-  if ( canParry && (mode === "ask") ) options.push({ parry: true, use: null, label: "Parry", hp: worth(true) });
-  for ( const r of reactions ) {
-    options.push({ parry: always, use: r.id, label: r.label, hp: worth(always, r) });
-    if ( canParry && (mode === "ask") && r.halve ) options.push({ parry: true, use: r.id, label: `Parry + ${r.label}`, hp: worth(true, r) });
-  }
-  const answer = await askOwner(actor, { uuid: actor.uuid, name: actor.name, now: always ? worth(true) : result.hp, options }, null);
-  return (answer && (typeof answer === "object")) ? { parry: !!answer.parry, use: answer.use ?? null } : { parry: always || (answer === true), use: null };
+  const parry = !!result.parried;
+  const worth = r => r.dodge ? 0 : R.soak({ parts, hit, target, parry, guard: { ...K.guard(actor), halve: !!r.halve } }).hp;
+  const options = reactions.map(r => ({ use: r.id, label: r.label, hp: worth(r) }));
+  const answer = await askOwner(actor, { name: actor.name, now: result.hp, options }, null);
+  return answer?.use ?? null;
 }
 
-export function parryDialog({ name, now, then, options }) {
+export function hitDialog({ name, now, options, by, total }) {
   if ( options ) return foundry.applications.api.DialogV2.wait({
     window: { title: `${name} is hit`, icon: "fa-solid fa-shield-halved" }, classes: ["rr-popup"], position: { width: 380, left: leftSide(380) },
     content: `<p><strong>${S.esc(name)}</strong> is about to lose <strong>${now}</strong> hit points.</p>`,
     buttons: [
-      ...options.map((o, i) => ({ action: `o${i}`, class: "rr-wide", label: `${o.label}: lose ${o.hp}`, callback: () => ({ parry: o.parry, use: o.use }) })),
+      ...options.map((o, i) => ({ action: `o${i}`, class: "rr-wide", label: `${o.label}: lose ${o.hp}`, callback: () => ({ use: o.use }) })),
       { action: "no", class: "rr-wide", label: `Take ${now}`, default: true, callback: () => null }
     ],
     rejectClose: false
   }).then(answer => (answer && (typeof answer === "object")) ? answer : null);
   return foundry.applications.api.DialogV2.wait({
-    window: { title: `Parry: ${name}`, icon: "fa-solid fa-swords" },
-    content: `<p>A razor hits <strong>${S.esc(name)}</strong> for <strong>${now}</strong>.</p>
-      <p>Parry to take <strong>${then}</strong> instead. You can do this once per round, and it doesn't use your reaction.</p>`,
+    window: { title: `Parry: ${name}`, icon: "fa-solid fa-shield-halved" }, classes: ["rr-popup"], position: { width: 380, left: leftSide(380) },
+    content: `<p><strong>${S.esc(by)}</strong> hits <strong>${S.esc(name)}</strong> with a <strong>${total}</strong>.</p>
+      <p>Parry uses your reaction. Roll your razor with advantage: match ${total} or better and you take half damage.</p>`,
     buttons: [
       { action: "yes", label: "Parry", icon: "fa-solid fa-shield-halved", default: true, callback: () => true },
-      { action: "no", label: "Take the hit", icon: "fa-solid fa-droplet", callback: () => false }
+      { action: "no", label: "Take the Hit", icon: "fa-solid fa-droplet", callback: () => false }
     ],
     rejectClose: false
   }).then(answer => answer === true);
@@ -429,16 +489,16 @@ function damageFor(message) {
     ?? fromUuidSync(t.actor ?? "", { strict: false })).filter(Boolean);
   const natural = !!message.rolls[0]?.isCritical;
   const overkill = !natural && isOverkill(activity, actors);
-  return { activity, all, hits, actors, natural, overkill, facts: message.flags?.[MOD]?.facts, config: {
+  return { message, activity, all, hits, actors, natural, overkill, facts: message.flags?.[MOD]?.facts, config: {
     ability: ability ?? undefined, ammunition, attackMode: attackMode ?? undefined, isCritical: natural || overkill
   } };
 }
 
 /** The dice this will roll, with a critical already doubled. */
-function formulaFor({ activity, config, actors, facts }, picks = {}) {
+function formulaFor({ message, activity, config, actors, facts }, picks = {}) {
   try {
     const process = activity.getDamageConfig({ ...config });
-    const p = K.plan(activity, { target: actors[0], critical: config.isCritical, facts, mode: config.attackMode, ability: config.ability, picks });
+    const p = K.plan(activity, { target: actors[0], critical: config.isCritical, facts, mode: config.attackMode, ability: config.ability, picks, parried: parryTried(message) });
     config = { ...config, isCritical: config.isCritical || p.crit };
     K.addToRoll(process, p, process.rolls?.[0]?.data);
     process.critical ??= {};
@@ -469,9 +529,20 @@ export async function rollDamageFor(message, extra = "", picks = {}) {
   } });
 }
 
+const planFor = ({ message, activity, actors, config, facts }, picks = {}) => K.plan(activity, {
+  target: actors[0], critical: config.isCritical, facts, mode: config.attackMode, ability: config.ability, picks, parried: parryTried(message)
+});
+
+/** Some features stop a Parry, and so does choosing to make the hit a critical. Save that on the attack as it changes. */
+async function lockParry(found, picks) {
+  const p = planFor(found, picks);
+  const locked = !!(p.hit.noParry || p.crit);
+  if ( locked !== !!found.message.flags?.[MOD]?.noParry ) await found.message.setFlag(MOD, "noParry", locked);
+}
+
 /** The class bonuses on a hit, each with a box to turn it off. */
-function linesFor({ activity, actors, config, facts }, picks = {}) {
-  const p = K.plan(activity, { target: actors[0], critical: config.isCritical, facts, mode: config.attackMode, ability: config.ability, picks });
+function linesFor(found, picks = {}) {
+  const p = planFor(found, picks);
   return p.lines.map(l => `<label class="rr-line-pick"><input type="checkbox" name="rr-${l.id}" ${l.on ? "checked" : ""}>
     <span>${S.esc(l.label)}</span><em>${S.esc(l.detail)}</em></label>`).join("");
 }
@@ -486,14 +557,22 @@ async function onPostAttack(rolls, { subject }) {
     const first = message.system?.evaluatedTargets?.[0];
     await K.afterAttack(subject, facts, first ? K.resolve(first) : K.targetActor());
   }
-  if ( !S.setting("damagePopup") ) return;
   if ( message?.type !== "attack" ) return;
   const found = damageFor(message);
   if ( !found || (found.all.length && !found.hits.length) ) return;
   const { hits, natural, overkill, activity } = found;
+  if ( !natural && S.hasProp(activity.item, "rrRazor") ) await lockParry(found, {});
+  // People who want to be asked get their window now. The Roll Damage button waits for them.
+  const asking = parriers(message).filter(a => S.parryMode(a) !== "never");
+  let waiting = asking.length > 0;
+  let redraw = () => {};
+  Promise.allSettled(asking.map(a => K.askGM("startParry", { message: message.id, target: a.uuid, ask: true }, S.setting("parryTimeout") + 10)))
+    .then(() => { waiting = false; redraw(); });
+  if ( !S.setting("damagePopup") ) return;
   const who = hits.map(t => S.esc(t.name)).join(", ");
   const head = natural ? "Critical hit!" : overkill ? "Overkill!" : hits.length ? "Hit!" : `Rolled ${rolls[0].total}`;
   const why = overkill ? "<p>No armor, so this counts as a critical.</p>" : "";
+  const watch = Hooks.on("updateChatMessage", m => { if ( m.id === message.id ) redraw(); });
   const whip = activity.id === ACT.whip;
   const answer = await foundry.applications.api.DialogV2.wait({
     window: { title: `${subject.item.name}: ${subject.name || "Attack"}`, icon: "fa-solid fa-burst" },
@@ -502,6 +581,7 @@ async function onPostAttack(rolls, { subject }) {
       <p>${who ? `You hit <strong>${who}</strong>.` : "No target was picked. If it hits, roll damage."}</p>${why}
       <p class="rr-dice">${S.esc(formulaFor(found))}</p>
       <div class="rr-lines">${linesFor(found)}</div>
+      <div class="rr-parry-note"></div>
       <label>Extra damage <input type="text" name="extra" placeholder="none, or something like 1d4"></label></div>`,
     buttons: [
       { action: "roll", label: "Roll Damage", icon: "fa-solid fa-burst", default: true, class: "rr-big",
@@ -514,14 +594,33 @@ async function onPostAttack(rolls, { subject }) {
     render: (event, dialog) => {
       const root = dialog?.element ?? event?.target?.element;
       const box = root?.querySelector(".rr-lines");
-      box?.addEventListener("change", () => {
+      if ( !box ) return;
+      redraw = () => {
         const picks = picksIn(box);
         box.innerHTML = linesFor(found, picks);
         root.querySelector(".rr-dice").textContent = formulaFor(found, picks);
+        const note = root.querySelector(".rr-parry-note");
+        const done = Object.values(message.flags?.[MOD]?.parry ?? {}).map(p => `<p>${parryText(p)}</p>`);
+        const able = parriers(message);
+        note.innerHTML = done.join("") + (waiting && able.length ? `<p>Waiting to see if ${able.map(a => S.esc(a.name)).join(" and ")} will Parry.</p>`
+          : able.map(a => a.isOwner ? `<button type="button" data-rr-parry="${a.uuid}"><i class="fa-solid fa-shield-halved" inert></i> ${S.esc(a.name)} Parries</button>`
+            : `<p>${S.esc(a.name)} can still Parry. Give them a second.</p>`).join(""));
+        const roll = root.querySelector('button[data-action="roll"]');
+        if ( roll ) roll.disabled = waiting;
+      };
+      box.addEventListener("change", async () => { await lockParry(found, picksIn(box)); redraw(); });
+      root.querySelector(".rr-parry-note").addEventListener("click", event => {
+        const button = event.target.closest("[data-rr-parry]");
+        if ( !button ) return;
+        button.disabled = true;
+        K.askGM("startParry", { message: message.id, target: button.dataset.rrParry });
       });
+      redraw();
     },
     rejectClose: false
   });
+  Hooks.off("updateChatMessage", watch);
+  redraw = () => {};
   if ( answer?.roll ) return rollDamageFor(message, answer.extra, answer.picks);
   if ( answer?.grapple ) {
     // A grapple is still a hit, so it still builds Cadence
@@ -551,6 +650,12 @@ function addDamageButton(message, html) {
 /*  Applying hits on their own                    */
 /* ---------------------------------------------- */
 
+/** Once damage is rolled, it's too late to Parry. */
+function closeParry(message) {
+  const id = (message.type === "damage") && message.flags?.[MOD]?.attackId;
+  if ( id ) globalThis.document?.querySelectorAll(`[data-message-id="${id}"] .rr-parry-button`).forEach(b => b.remove());
+}
+
 /** When attack damage is rolled, the active GM's game applies it to every target that was hit. */
 async function onMessage(message) {
   if ( !S.isActive() || (message.type !== "damage") || !S.setting("autoApply") ) return;
@@ -571,13 +676,16 @@ async function onMessage(message) {
     const actor = fromUuidSync(t.token ?? "", { strict: false })?.actor ?? fromUuidSync(t.actor ?? "", { strict: false });
     if ( !actor ) continue;
     const options = message.system.getDamageApplicationOptions({ multiplier: 1 });
-    await actor.applyDamage(damages, { ...options, isDelta: true, origin: message, originatingMessage: message });
+    await actor.applyDamage(damages, {
+      ...options, isDelta: true, origin: message, originatingMessage: message, rrParry: resultOf(attack, actor)?.won === true
+    });
     names.push(t.name);
   }
   if ( names.length ) await message.setFlag(MOD, "applied", names);
 }
 
 function onRenderMessage(message, html) {
+  addParry(message, html);
   addDamageButton(message, html);
   const f = message.flags?.[MOD];
   if ( !f ) return;
@@ -594,15 +702,6 @@ function onRenderMessage(message, html) {
     button.addEventListener("click", () => {
       button.disabled = true;
       K.askGM("holdLine", { archon: archon.uuid, target: f.undo.uuid, lost: f.lost, message: message.id });
-    });
-  }
-  const parry = html.querySelector("[data-rr-parry]");
-  const parrier = parry && f.parry && !f.parried && !f.undone ? fromUuidSync(f.undo.uuid, { strict: false }) : null;
-  if ( parrier?.isOwner ) {
-    parry.hidden = false;
-    parry.addEventListener("click", () => {
-      parry.disabled = true;
-      K.askGM("lateParry", { message: message.id });
     });
   }
   const snap = html.querySelector("[data-rr-snap]");
@@ -634,27 +733,6 @@ function onRenderMessage(message, html) {
       await message.setFlag(MOD, "undone", true);
     });
   }
-}
-
-/** GM side of the Parry button: give back what a Parry would have stopped. */
-export async function lateParry({ message }) {
-  const card = game.messages.get(message);
-  const f = card?.flags?.[MOD];
-  const actor = f?.parry && !f.parried && !f.undone ? await fromUuid(f.undo.uuid) : null;
-  if ( !actor ) return false;
-  const why = S.parryBlock(actor);
-  if ( why ) return ui.notifications.warn(`${actor.name} can't Parry: ${why}.`) && false;
-  await card.setFlag(MOD, "parried", true);
-  const hp = actor.system.attributes.hp;
-  const updates = { "system.attributes.hp.value": Math.min(hp.effectiveMax, hp.value + f.parry.hp) };
-  const d = S.defenses(actor);
-  if ( f.parry.shield && d.shieldUp ) Object.assign(updates, S.gearUpdate(d.armor.id, { shield: Math.min(d.shieldMax, d.shield + f.parry.shield) }));
-  const combat = S.combatOf(actor);
-  updates[`flags.${MOD}.parry.combat`] = combat?.id ?? null;
-  updates[`flags.${MOD}.parry.round`] = combat?.round ?? null;
-  await actor.update(updates);
-  await S.say(actor, `<strong>${S.esc(actor.name)}</strong> parries and takes ${f.parry.hp} less.`);
-  return true;
 }
 
 /** Class moves post one short card: the move's name and what it does. */
@@ -711,5 +789,6 @@ export function registerCombat() {
   Hooks.on("dnd5e.applyDamage", onApplied);
   Hooks.on("dnd5e.restCompleted", onRest);
   Hooks.on("createChatMessage", onMessage);
+  Hooks.on("createChatMessage", closeParry);
   Hooks.on("renderChatMessageHTML", onRenderMessage);
 }

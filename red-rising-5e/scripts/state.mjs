@@ -98,7 +98,7 @@ export const razorsOf = actor => (actor.itemTypes?.weapon ?? [])
   .filter(i => hasProp(i, "rrRazor") && i.system.equipped);
 export const formOf = item => itemFlags(item).form === "whip" ? "whip" : "blade";
 
-/** Off unless the player picks otherwise. Then a Parry is a button on the damage card. */
+/** By hand unless the player picks otherwise. Then a Parry is a button on the attack roll. */
 export const parryMode = actor => actorFlags(actor).parryMode ?? "never";
 
 /** Why this actor can't Parry right now, or null if they can. */
@@ -113,8 +113,7 @@ export function parryBlock(actor) {
   if ( p.blocked ) return "Blocked";
   if ( K.isAllIn(actor) ) return "Went All In";
   if ( flyingOnBoots(actor) ) return "Flying on gravBoots";
-  const combat = combatOf(actor);
-  if ( combat && (p.combat === combat.id) && (p.round === combat.round) ) return "Used this round";
+  if ( !K.canReact(actor) ) return "Reaction used";
   return null;
 }
 
