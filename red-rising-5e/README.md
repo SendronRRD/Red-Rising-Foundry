@@ -1,5 +1,7 @@
 # Red Rising 5e
 
+Version 0.5.3 fixes the Parry, Roll Damage and other chat buttons, which D&D 5e was wiping off attack cards. If a razor hit can't be Parried, the card now says why.
+
 Version 0.5.2 matches the handbook's new starting gear. Golds get a Standard Razor and a datapad, and a Gold whose class also gives a razor gets 500 credits instead.
 
 Version 0.5.1 takes the Aegis out of a Gold's starting gear.

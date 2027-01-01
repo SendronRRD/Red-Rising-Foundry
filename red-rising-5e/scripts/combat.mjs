@@ -353,14 +353,16 @@ function didParry(options, actor) {
 /** An attack nobody rolled damage for shouldn't offer a Parry forever. */
 const isOld = message => !!message.timestamp && ((Date.now() - message.timestamp) > 600000);
 
-/** Who this attack hit that could still Parry it. */
-function parriers(message) {
+/** Everybody a razor just hit who hasn't tried to Parry, each with the reason they can't, or null if they can. */
+function razorHits(message) {
   const activity = message.getAssociatedActivity?.();
-  const f = message.flags?.[MOD] ?? {};
-  if ( !isWeaponAttack(activity) || !S.hasProp(activity.item, "rrRazor") || message.rolls?.[0]?.isCritical || f.noParry || isOld(message) || damageRolled(message) ) return [];
+  if ( !isWeaponAttack(activity) || !S.hasProp(activity.item, "rrRazor") || isOld(message) || damageRolled(message) ) return [];
+  const all = message.rolls?.[0]?.isCritical ? "Critical hits can't be Parried" : message.flags?.[MOD]?.noParry ? "This hit can't be Parried" : null;
   return (message.system.evaluatedTargets ?? []).filter(t => !t.isMiss).map(t => K.resolve(t))
-    .filter(actor => actor && !resultOf(message, actor) && !S.parryBlock(actor));
+    .filter(actor => actor && !resultOf(message, actor)).map(actor => ({ actor, why: all ?? S.parryBlock(actor) }));
 }
+/** Who this attack hit that could still Parry it. */
+const parriers = message => razorHits(message).filter(h => !h.why).map(h => h.actor);
 
 /** GM side. Ask first if the player wants to be asked, then roll it. Returns whether a Parry was rolled. */
 export async function startParry({ message: id, target, ask = false }) {
@@ -411,8 +413,17 @@ function addParry(message, html) {
     note.innerHTML = parryText(p);
     box.append(note);
   }
-  for ( const actor of parriers(message) ) {
+  for ( const { actor, why } of razorHits(message) ) {
     if ( !actor.isOwner ) continue;
+    if ( why ) {
+      // Only worth saying to somebody who is holding a razor
+      if ( !S.razorsOf(actor).length ) continue;
+      const note = document.createElement("p");
+      note.className = "rr-applied";
+      note.textContent = `${actor.name} can't Parry: ${why}.`;
+      box.append(note);
+      continue;
+    }
     const button = document.createElement("button");
     button.type = "button";
     button.className = "rr-parry-button";
@@ -790,5 +801,5 @@ export function registerCombat() {
   Hooks.on("dnd5e.restCompleted", onRest);
   Hooks.on("createChatMessage", onMessage);
   Hooks.on("createChatMessage", closeParry);
-  Hooks.on("renderChatMessageHTML", onRenderMessage);
+  Hooks.on("dnd5e.renderChatMessage", onRenderMessage);
 }

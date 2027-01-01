@@ -165,3 +165,16 @@ test("effects: right ones, right order, sent to everyone, and hidden tokens stay
   await hit(g, damageMessage(gun, "Ambi-Rifle", F, 50)); assert.deepEqual(last(), ["shield", "overheat"]); assert(drawn.length); await E.detonate("heavy", [g, s]); eq(last()[0], "emp"); eq(sent.at(-1).steps[0].feet, 30);
   canvas.ready = false; delete g.token; delete s.token;
 });
+/* Draws a card the way Foundry and then D&D 5e do: core hook, D&D 5e replaces the content, D&D 5e's hook. */
+test("chat buttons survive D&D 5e rebuilding the attack card", async () => {
+  const { JSDOM } = await import("jsdom"); const dom = new JSDOM("<body></body>"); globalThis.document = dom.window.document;
+  const draw = m => { const html = document.createElement("li"); html.innerHTML = '<div class="message-content">core</div>'; Hooks.callAll("renderChatMessageHTML", m, html); html.querySelector(".message-content").innerHTML = "<div>attack card</div>"; Hooks.callAll("dnd5e.renderChatMessage", m, html); return html; };
+  const g = gold(), s = gold(); fight(s, g); parryTotal.value = 30; const m = attackMessage(s, "Standard Razor", B, g); m.isAuthor = true;
+  let html = draw(m); eq(html.querySelectorAll(".rr-parry-button").length, 1); eq(html.querySelectorAll(".rr-roll-damage").length, 1);
+  html.querySelector(".rr-parry-button").dispatchEvent(new dom.window.Event("click")); await settle(); eq(Object.values(m.flags["red-rising-5e"].parry)[0].won, true);
+  html = draw(m); eq(html.querySelectorAll(".rr-parry-button").length, 0); assert.match(html.textContent, /Parries: 30 against 20/);
+  assert.match(draw(attackMessage(s, "Standard Razor", B, g)).textContent, /can't Parry: Reaction used/);
+  const c = gold(); fight(s, c); assert.match(draw(attackMessage(s, "Standard Razor", B, c, { critical: true })).textContent, /can't Parry: Critical/);
+  const gray = ammo(); assert.doesNotMatch(draw(attackMessage(gray, "Ambi-Rifle", F, c)).textContent, /Parry/); assert.doesNotMatch(draw(attackMessage(s, "Standard Razor", B, gold(["PulseArmor"]))).textContent, /Parry/);
+  delete globalThis.document;
+});

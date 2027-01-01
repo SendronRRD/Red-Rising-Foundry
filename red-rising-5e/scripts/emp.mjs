@@ -100,5 +100,5 @@ export async function rigEmp({ target, dc }) {
 export function registerEmp() {
   Hooks.on("dnd5e.postUseActivity", onPostUse);
   Hooks.on("createChatMessage", onMessage);
-  Hooks.on("renderChatMessageHTML", onRenderMessage);
+  Hooks.on("dnd5e.renderChatMessage", onRenderMessage);
 }
